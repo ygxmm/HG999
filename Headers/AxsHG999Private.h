@@ -127,13 +127,6 @@ UITableViewCell *axs_hg999_dequeueNativeSettingCell(UITableView *tableView,
 extern "C" {
 #endif
 
-// 构造全屏播放和底栏背景透明两个独立的原生开关行。
-UITableViewCell *axs_hg999_createVideoFullscreenOptionCell(UITableView *tableView,
-                                                          BOOL topCorner,
-                                                          BOOL bottomCorner);
-UITableViewCell *axs_hg999_createTabBarTransparencyOptionCell(UITableView *tableView,
-                                                             BOOL topCorner,
-                                                             BOOL bottomCorner);
 BOOL axs_hg999_isVideoFullscreenEnabled(void);
 BOOL axs_hg999_setVideoFullscreenEnabled(BOOL enabled);
 BOOL axs_hg999_isTabBarBackgroundTransparent(void);

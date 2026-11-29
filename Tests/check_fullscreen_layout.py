@@ -27,9 +27,11 @@ checks = {
     "关闭开关时能跨标签恢复原始分页": "activeFeedController ?:" in layout and "axs_hg999_findVideoFeedController(tabController, 0)" in layout and "CGFloat targetHeight = enabled ? boundsSize.height : originalHeight;" in layout,
     "开关分别刷新外观与内容布局": "axs_hg999_refreshVideoFeedLayout()" in setting and "axs_hg999_refreshVideoTabBarAppearance()" in setting,
     "底栏样式只改背景字段": all(x in style for x in ["backgroundColor = [UIColor clearColor]", "lightViewAlpha = 0.0", "darkViewAlpha = 0.0"]) and "textColor = nativeStyle.textColor" in style and "imageColor = nativeStyle.imageColor" in style,
-    "底栏按钮 alpha 恢复为可见": "buttonAlpha = 1.0" in style and "SSTabBarTextButton" in style and "button.alpha = 1.0" in style,
+    "关闭视频全屏只恢复分页，控制层沿用原生 inset 锚点": "bottomInset = enabled && originalHeight > 0.0" in layout and "setContentInsetBottom:" in layout and "controlView.frame" not in layout,
+    "首页全屏 setter 能在设置页压栈时找到当前首页 Feed": "static UIViewController *axs_hg999_homePortraitFeedController(void)" in layout and "tabController.isBottomFeedTab" in layout and "axs_hg999_findVideoFeedController(tabController, 0)" in layout and "tabController.selectedViewController" not in layout[layout.find("static UIViewController *axs_hg999_homePortraitFeedController"):layout.find("// 搜索已加载的首页视频流")],
+    "HG999 子页面不复用红果私有设置 cell": "UISwitch" in page and "SSSettingTableViewCell" not in page and "self.tableView.rowHeight = 48.0" in page,
     "唯一声明头含布局刷新函数": private.count("axs_hg999_refreshVideoFeedLayout") == 1,
-    "页面包含两个独立功能开关": all(x in setting for x in ["视频全屏播放", "底栏背景透明", "axs_hg999_createVideoFullscreenOptionCell", "axs_hg999_createTabBarTransparencyOptionCell"]) and all(x in page for x in ["return section == 0 ? 2 : 0", "axs_hg999_createVideoFullscreenOptionCell(tableView, YES, NO)", "axs_hg999_createTabBarTransparencyOptionCell(tableView, NO, YES)"]),
+    "设置页包含两个独立标准开关": all(x in page for x in ["视频全屏播放", "底栏背景透明", "UISwitch", "settingSwitchChanged:", "axs_hg999_isVideoFullscreenEnabled()", "axs_hg999_isTabBarBackgroundTransparent()", "axs_hg999_setVideoFullscreenEnabled(sender.isOn)", "axs_hg999_setTabBarBackgroundTransparent(sender.isOn)"]) and "SSSettingTableViewCell" not in page,
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
     "分页 Hook selector 唯一": len(re.findall(r"(?m)^%hook FQVShortVideoListViewController$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoSectionController$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoPlayerCellView$", layout)) == 1,
 }

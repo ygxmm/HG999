@@ -5,15 +5,15 @@
 - **目标应用：** `com.phoenix.video`。上传的声明包来自 Eggplant 7.4.5 / build 7.4.5.33；本轮只读真机探针确认当前安装运行版本为 7.4.7。涉及 TabBar 的运行时 selector 已以当前运行时信息校准，旧版本声明仅作结构参考。
 - **软件包标识：** `com.axs.hg999`。
 - **代码命名空间：** `AxsHG999`。
-- **功能：** 在红果原生设置列表最前方新增独立分组“HG999”；原有设置分组保持原顺序，不倒序、不重排。点击后打开标题为“HG999”的一级设置页。页面采用 iOS 分组列表和系统导航栏风格，包含两个相邻但互不联动的开关：“视频全屏播放”只控制首页竖屏短视频 viewport / cell / 播放器扩至宿主整屏；“底栏背景透明”只控制根标签控制器下所有页面的 TabBar 背景层，按钮和文字保持原位。两项分别用独立容器内偏好键保存，首次安装默认关闭；旧版单开关用户在对应新键缺失时继承旧值。关闭视频全屏会恢复首页视频原生高度，其他页面内容几何、横屏和播放器布局不受底栏透明设置影响。
+- **功能：** 在红果原生设置列表原生第一组首行插入普通 HG999 项，随原生列表滚动；不新增 section、不作悬浮 header、不固定吸顶，其他设置顺序保持不变。进入后有紧凑的两条标准 `UISwitch`：“视频全屏播放”只扩展首页竖屏短视频 viewport / cell / 播放器；“底栏背景透明”只透明化所有页面的 TabBar 背景。两键独立保存，旧合并键只在相应新键缺失时回退。子设置页使用标准 `UITableViewController + UISwitch`，不复用红果私有 setting cell。
 - **注入范围：** `AxsHG999.plist` 仅匹配 `com.phoenix.video`。设置列表由单一 `%hook SSSettingViewController` 扩展；视频底栏外观通过独立 Hook 模块处理。
 
 ## 模块结构
 
 - `Headers/AxsHG999Private.h`：唯一声明文件，集中放置用到的红果私有接口、本插件页面类声明和模块函数声明。
 - `Hooks/AxsHG999Main.xm`：初始化配置模块。
-- `Hooks/AxsHG999SettingsEntry.xm`：只负责向原生设置列表注入入口分组。
-- `Hooks/AxsHG999SettingsPage.xm`：实现 HG999 首层页面与功能列表。
+- `Hooks/AxsHG999SettingsEntry.xm`：只把入口插到第一组首行，并且按原生分组身份、section 和 row 正常参与排序与滚动；不增加 section、不作为 tableHeader。
+- `Hooks/AxsHG999SettingsPage.xm`：紧凑标准开关页，用两个独立 `UISwitch` 分别绑定全屏和底栏透明设置；不在子页中复用红果私有设置 cell。
 - `Hooks/AxsHG999VideoFullscreen.xm`：只按根 `SSTabBarController` 和其 `customTabBar` 实例身份门控底栏透明；首页视频 Feed 的内容扩高仍由独立布局模块按首页竖屏短视频条件处理。
 - `Hooks/AxsHG999FullscreenLayout.xm`：开启时把首页竖屏短视频列表与 IGList 视频分页扩到宿主全高；播放器画面跟随 cell 延伸到 TabBar 后方；互动控件调用红果原生 `setContentInsetBottom:` 保持在 TabBar 上沿。关闭时按方向恢复记录的原生 viewport 高度，跨到底栏其他标签关闭也会恢复，并重新对齐当前作品。
 - `Sources/AxsHG999FullscreenSetting.m`：按 DYYY 的独立 identifier/偏好键组织方式，把“视频全屏播放”和“底栏背景透明”做成两个独立状态；UI 仍使用红果原生 `switchChangedCallback`，全屏只刷新列表布局，透明只刷新 TabBar 外观。旧合并键仅作为缺失新键时的兼容回退。
@@ -34,9 +34,12 @@
 
 当前本地源码已将两个开关拆开：`video_fullscreen_enabled` 只驱动首页竖屏 Feed viewport / IGList 视频分页 / 播放器几何，关闭时恢复记录的原生列表高度；`tab_bar_background_transparent` 只驱动所有根标签页的 SSTabBar 背景层。为兼容升级，任一新键缺失时暂时回退读取旧合并键 `video_fullscreen_tab_bar_transparent`，用户分别改动新开关后即各自独立。横屏与其他页面内容几何不处理；本地源码和静态测试已更新，尚未 CI 编译或安装验收。
 
-## 设置置顶闪退候选修正
+## 设置入口与全屏开关即时刷新
 
-由于尚未获得本次 `.ips` 崩溃报告，不能把原因定案。代码审计发现置顶实现把显示组索引映射成原生索引后调用 `%orig`；若红果原生回调内部通过 `self` 重入同一表格委托，旧 hook 会再次转换原生索引。现加线程本地、可嵌套的原生回调深度保护：进入原生 `%orig` 期间，所有相关表格委托都透传原生索引和分组数，离开后在 `@finally` 恢复保护状态。新增纯模型测试覆盖 cell 内重入的组数、行数、行高和索引保持。它验证了候选修复的逻辑，不证明红果原生实现实际重入，也不替代 crash 堆栈确认。
+HG999 入口作为原生第一组的首行参与 UITableView 正常滚动，不另增 section，也不放入悬浮 header；首组原生数据的行号只在 HG999 行后减一映射，其余 section 原样透传。子设置页使用标准 UITableViewController / UISwitch，避免在自建页面复用红果私有 SSSettingTableViewCell。全屏开关回调会从根 TabBar 控制器子树定位已加载的首页 Feed，而不要求它必须是导航栈顶控制器，从而允许 HG999 设置页覆盖首页时立即刷新视频布局；播放器控制 inset 仍以原生底栏上沿为锚点，不随视频画面扩高改变。
+
+以上整改目前仅本地源码和静态行为模型检查，尚未编译、安装或真机验证。闪退堆栈尚未提供，因此记录的是已排除的具体实现风险，不宣称崩溃根因已经由崩溃报告证明。
+
 
 ## 验证与工作流
 

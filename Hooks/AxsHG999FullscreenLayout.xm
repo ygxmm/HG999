@@ -17,24 +17,26 @@ static SSTabBarController *axs_hg999_layoutRootTabBarController(void) {
                                            @selector(getRootTabBarController));
 }
 
-// 判断当前是不是首页竖屏视频流。
-static SSTabBarController *axs_hg999_homePortraitFeedController(void) {
+// 查找根 TabBar Controller 中已加载的视频 Feed。
+static UIViewController *axs_hg999_findVideoFeedController(UIViewController *controller,
+                                                            NSUInteger depth);
+
+// 查找红果当前选中“首页”标签下已加载的竖屏视频 Feed。
+// 若 HG999 子设置页压在首页导航栈上，root.selectedViewController 可能是设置页，
+// 但 isBottomFeedTab 仍指向首页；必须从根控制器子树取回 Feed，才能在切换开关后立即刷新。
+static UIViewController *axs_hg999_homePortraitFeedController(void) {
     SSTabBarController *tabController = axs_hg999_layoutRootTabBarController();
     if (!tabController || !tabController.isBottomFeedTab) {
         return nil;
     }
 
-    Class feedClass = objc_getClass("SSVideoSeriesFeedViewController");
-    UIViewController *selectedController = tabController.selectedViewController;
-    if (!feedClass || !selectedController ||
-        ![selectedController isKindOfClass:feedClass]) {
+    UIViewController *feedController = axs_hg999_findVideoFeedController(tabController, 0);
+    if (!feedController || !feedController.isViewLoaded) {
         return nil;
     }
-
-    CGSize size = selectedController.view.bounds.size;
-    return size.height > size.width ? tabController : nil;
+    CGSize size = feedController.view.bounds.size;
+    return size.height > size.width ? feedController : nil;
 }
-
 // 搜索已加载的首页视频流，用于在非首页页面关闭开关时恢复原布局。
 static UIViewController *axs_hg999_findVideoFeedController(UIViewController *controller,
                                                             NSUInteger depth) {
@@ -188,8 +190,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
         return;
     }
 
-    UIViewController *activeFeedController =
-        axs_hg999_homePortraitFeedController() ? tabController.selectedViewController : nil;
+    UIViewController *activeFeedController = axs_hg999_homePortraitFeedController();
     UIViewController *feedController = activeFeedController ?:
         axs_hg999_findVideoFeedController(tabController, 0);
     if (!feedController ||
@@ -313,8 +314,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
         return;
     }
 
-    UIViewController *activeFeedController =
-        axs_hg999_homePortraitFeedController() ? rootController.selectedViewController : nil;
+    UIViewController *activeFeedController = axs_hg999_homePortraitFeedController();
     UIViewController *listController =
         axs_hg999_findHomeFeedListController(feedController, feedController, 0);
     if (!listController) {
@@ -378,10 +378,9 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
     UIViewController *listController = collectionContext
         ? ((id (*)(id, SEL))objc_msgSend)(collectionContext, @selector(viewController))
         : nil;
-    SSTabBarController *tabController = axs_hg999_homePortraitFeedController();
-    if (!listController || !tabController ||
-        axs_hg999_findHomeFeedListController(tabController.selectedViewController,
-                                              tabController.selectedViewController, 0) != listController ||
+    UIViewController *feedController = axs_hg999_homePortraitFeedController();
+    if (!listController || !feedController ||
+        axs_hg999_findHomeFeedListController(feedController, feedController, 0) != listController ||
         ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
         !axs_hg999_isVideoFullscreenEnabled()) {
         return originalSize;
@@ -398,9 +397,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
 void axs_hg999_refreshVideoFeedLayout(void) {
     void (^refresh)(void) = ^{
         SSTabBarController *rootController = axs_hg999_layoutRootTabBarController();
-        UIViewController *activeFeedController =
-            axs_hg999_homePortraitFeedController()
-                ? rootController.selectedViewController : nil;
+        UIViewController *activeFeedController = axs_hg999_homePortraitFeedController();
         UIViewController *feedController = activeFeedController ?:
             (rootController ? axs_hg999_findVideoFeedController(rootController, 0) : nil);
         if (!feedController) {

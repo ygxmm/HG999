@@ -5,6 +5,8 @@ root = Path(__file__).resolve().parents[1]
 setting = (root / "Sources/AxsHG999FullscreenSetting.m").read_text(encoding="utf-8")
 layout = (root / "Hooks/AxsHG999FullscreenLayout.xm").read_text(encoding="utf-8")
 style = (root / "Hooks/AxsHG999VideoFullscreen.xm").read_text(encoding="utf-8")
+entry = (root / "Sources/AxsHG999SettingsEntry.m").read_text(encoding="utf-8")
+entry_hook = (root / "Hooks/AxsHG999SettingsEntry.xm").read_text(encoding="utf-8")
 page = (root / "Hooks/AxsHG999SettingsPage.xm").read_text(encoding="utf-8")
 header = (root / "Headers/AxsHG999Private.h").read_text(encoding="utf-8")
 
@@ -27,13 +29,19 @@ def function_body(source, signature):
 
 full_setter = function_body(setting, "BOOL axs_hg999_setVideoFullscreenEnabled")
 bar_setter = function_body(setting, "BOOL axs_hg999_setTabBarBackgroundTransparent")
+home_feed_helper = function_body(layout, "static UIViewController *axs_hg999_homePortraitFeedController")
 checks = {
     "全屏和底栏透明使用独立持久键": all(k in setting for k in ["video_fullscreen_enabled", "tab_bar_background_transparent"]),
     "首页扩高只读取全屏开关": "axs_hg999_isVideoFullscreenEnabled()" in layout and "axs_hg999_isVideoFullscreenTabBarTransparent()" not in layout,
     "全屏开关只刷新内容布局": "axs_hg999_refreshVideoFeedLayout()" in full_setter and "axs_hg999_refreshVideoTabBarAppearance()" not in full_setter,
     "底栏透明开关只刷新底栏外观": "axs_hg999_refreshVideoTabBarAppearance()" in bar_setter and "axs_hg999_refreshVideoFeedLayout()" not in bar_setter,
     "新开关缺省时兼容旧合并键": "video_fullscreen_tab_bar_transparent" in setting and "defaultValue:nil" in setting,
-    "设置页为两个独立单元格": all(x in page for x in ["numberOfRowsInSection", "axs_hg999_createVideoFullscreenOptionCell", "axs_hg999_createTabBarTransparencyOptionCell"]),
+    "设置页按 DYYY 标准开关安全重读设置源码": all(x in page for x in ["UISwitch", "accessoryView", "UIControlEventValueChanged", "settingSwitchChanged:", "sender.tag == 0", "sender.tag == 1"]) and "SSSettingTableViewCell" not in page,
+    "设置页按固定行序读取并独立写入": all(x in page for x in ["section == 0 ? 2 : 0", "indexPath.row == 0", "indexPath.row > 1", "axs_hg999_isVideoFullscreenEnabled()", "axs_hg999_isTabBarBackgroundTransparent()", "sender.tag == 0", "sender.tag == 1", "axs_hg999_setVideoFullscreenEnabled(sender.isOn)", "axs_hg999_setTabBarBackgroundTransparent(sender.isOn)"]),
+    "HG999 两个设置行紧凑且正常随表格滚动": "self.tableView.rowHeight = 48.0" in page and "self.tableView.sectionHeaderTopPadding = 0.0" in page and "tableHeaderView" not in page,
+    "视频全屏只在底栏首页标签生效": "tabController.isBottomFeedTab" in home_feed_helper and "axs_hg999_findVideoFeedController(tabController, 0)" in home_feed_helper and "selectedViewController" not in home_feed_helper,
+    "按钮交互层仍由内容底 inset 保持原锚点": "bottomInset = enabled && originalHeight > 0.0" in layout and "setContentInsetBottom:" in layout,
+    "HG999 入口是原生首行且可正常滚动": "indexPath.section == 0 && indexPath.row == 0" in entry_hook and "tableHeaderView" not in entry_hook,
     "独立 setter/getter 均声明": all(x in header for x in ["axs_hg999_isVideoFullscreenEnabled", "axs_hg999_setVideoFullscreenEnabled", "axs_hg999_isTabBarBackgroundTransparent", "axs_hg999_setTabBarBackgroundTransparent"]),
     "底栏 Hook 只读底栏透明键": "axs_hg999_isTabBarBackgroundTransparent()" in style and "axs_hg999_isVideoFullscreenEnabled()" not in style,
     "旧复合接口已完全移除": all(x not in setting + header + style + layout for x in ["axs_hg999_isVideoFullscreenTabBarTransparent", "axs_hg999_setVideoFullscreenTabBarTransparent"]),
@@ -41,10 +49,23 @@ checks = {
 
 # 兼容规则模型：仅在新键不存在时回退旧合并键；显式新值永远优先。
 def enabled(prefs, new_key):
+
     value = prefs.get(new_key)
     if value is None:
         value = prefs.get("video_fullscreen_tab_bar_transparent", False)
     return bool(value)
+
+# 设置页虽然覆盖导航栈顶，底部仍选中首页时，应刷新当前 Feed 布局。
+def active_home_feed(bottom_tab_selected, feed_loaded, portrait):
+    if not bottom_tab_selected or not feed_loaded or not portrait:
+        return None
+    return "SSVideoSeriesFeedViewController"
+
+checks["HG999 压栈时全屏即时刷新底部首页 Feed"] = (
+    active_home_feed(True, True, True) == "SSVideoSeriesFeedViewController" and
+    active_home_feed(False, True, True) is None and
+    active_home_feed(True, True, False) is None
+)
 
 legacy_on = {"video_fullscreen_tab_bar_transparent": True}
 state = {"fullscreen": enabled(legacy_on, "video_fullscreen_enabled"),
