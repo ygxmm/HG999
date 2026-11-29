@@ -240,7 +240,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
     }
     BOOL enabled = activeFeedController == feedController &&
                    [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
-                   axs_hg999_isVideoFullscreenTabBarTransparent();
+                   axs_hg999_isVideoFullscreenEnabled();
     CGFloat targetHeight = enabled ? boundsSize.height : originalHeight;
     if (targetHeight <= 0.0) {
         targetHeight = frame.size.height;
@@ -322,7 +322,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
     }
     BOOL enabled = activeFeedController == feedController &&
                    [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
-                   axs_hg999_isVideoFullscreenTabBarTransparent();
+                   axs_hg999_isVideoFullscreenEnabled();
 
     UIView *mediaContainer =
         ((id (*)(id, SEL))objc_msgSend)(self, @selector(playerSuperView));
@@ -383,7 +383,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
         axs_hg999_findHomeFeedListController(tabController.selectedViewController,
                                               tabController.selectedViewController, 0) != listController ||
         ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
-        !axs_hg999_isVideoFullscreenTabBarTransparent()) {
+        !axs_hg999_isVideoFullscreenEnabled()) {
         return originalSize;
     }
 

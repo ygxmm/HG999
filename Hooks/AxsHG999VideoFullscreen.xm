@@ -41,28 +41,76 @@ static SSTabBarAppearanceStyle *axs_hg999_transparentTabBarStyle(
     return style;
 }
 
-// 只在红果根底栏的“我的/首页视频流”页面启用透明背景。
-static BOOL axs_hg999_isHomeVideoFeedTab(SSTabBarController *controller) {
-    if (!controller || !controller.isBottomFeedTab) {
-        return NO;
-    }
-
-    Class feedClass = objc_getClass("SSVideoSeriesFeedViewController");
-    UIViewController *selectedController = controller.selectedViewController;
-    return feedClass && selectedController &&
-           [selectedController isKindOfClass:feedClass];
-}
-
-// 当前功能只改红果首页竖屏短视频流的底栏外观。
-static BOOL axs_hg999_shouldClearVideoFeedTabBar(SSTabBar *tabBar) {
-    if (![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
-        !axs_hg999_isVideoFullscreenTabBarTransparent()) {
+// 判断目标是否为红果根控制器当前使用的 TabBar；背景透明不按页面类型设门槛。
+static BOOL axs_hg999_shouldClearRootTabBar(SSTabBar *tabBar) {
+    if (!tabBar ||
+        ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
+        !axs_hg999_isTabBarBackgroundTransparent()) {
         return NO;
     }
 
     SSTabBarController *controller = axs_hg999_rootTabBarController();
-    return controller && controller.customTabBar == tabBar &&
-           axs_hg999_isHomeVideoFeedTab(controller);
+    return controller && controller.customTabBar == tabBar;
+}
+
+// 动态读取私有背景 ivar，避免产生私有类或 ivar 的静态链接依赖。
+static id axs_hg999_backgroundValueForKey(SSTabBar *tabBar, NSString *key) {
+    @try {
+        return [tabBar valueForKey:key];
+    } @catch (NSException *exception) {
+        (void)exception;
+        return nil;
+    }
+}
+
+static void axs_hg999_clearVisualEffectTree(UIView *view) {
+    if (!view) {
+        return;
+    }
+
+    NSString *className = NSStringFromClass(view.class);
+    BOOL isEffectView = [view isKindOfClass:UIVisualEffectView.class];
+    BOOL isEffectImplementation = [className hasPrefix:@"_UIVisualEffect"];
+    if (!isEffectView && !isEffectImplementation) {
+        return;
+    }
+
+    view.alpha = 0.0;
+    view.hidden = YES;
+    for (UIView *subview in view.subviews) {
+        axs_hg999_clearVisualEffectTree(subview);
+    }
+}
+
+static void axs_hg999_enforceRootTabBarTransparency(SSTabBar *tabBar) {
+    if (!axs_hg999_shouldClearRootTabBar(tabBar)) {
+        return;
+    }
+
+    tabBar.backgroundColor = [UIColor clearColor];
+    for (NSString *key in @[@"lightEffectView", @"darkEffectView"]) {
+        id value = axs_hg999_backgroundValueForKey(tabBar, key);
+        if ([value isKindOfClass:UIView.class] && [value superview] == tabBar) {
+            axs_hg999_clearVisualEffectTree((UIView *)value);
+        }
+    }
+
+    id imageValue = axs_hg999_backgroundValueForKey(tabBar, @"backgroundImageView");
+    if ([imageValue isKindOfClass:UIImageView.class] &&
+        [imageValue superview] == tabBar) {
+        UIImageView *backgroundImage = (UIImageView *)imageValue;
+        if (backgroundImage.image || backgroundImage.layer.contents) {
+            backgroundImage.alpha = 0.0;
+            backgroundImage.hidden = YES;
+        }
+    }
+
+    id lineValue = axs_hg999_backgroundValueForKey(tabBar, @"lineView");
+    if ([lineValue isKindOfClass:UIView.class] && [lineValue superview] == tabBar) {
+        UIView *lineView = (UIView *)lineValue;
+        lineView.alpha = 0.0;
+        lineView.hidden = YES;
+    }
 }
 
 %hook SSTabBar
@@ -70,15 +118,20 @@ static BOOL axs_hg999_shouldClearVideoFeedTabBar(SSTabBar *tabBar) {
 - (void)applyTabBarAppearanceStyle:(SSTabBarAppearanceStyle *)style
                   refreshForeground:(BOOL)refreshForeground
                       refreshImages:(BOOL)refreshImages {
-    if (axs_hg999_shouldClearVideoFeedTabBar(self)) {
-        SSTabBarAppearanceStyle *transparentStyle =
-            axs_hg999_transparentTabBarStyle(style);
-        if (transparentStyle) {
-            %orig(transparentStyle, refreshForeground, refreshImages);
-            return;
-        }
+    SSTabBarAppearanceStyle *transparentStyle =
+        axs_hg999_shouldClearRootTabBar(self)
+            ? axs_hg999_transparentTabBarStyle(style) : nil;
+    if (transparentStyle) {
+        %orig(transparentStyle, refreshForeground, refreshImages);
+    } else {
+        %orig;
     }
+    axs_hg999_enforceRootTabBarTransparency(self);
+}
+
+- (void)layoutSubviews {
     %orig;
+    axs_hg999_enforceRootTabBarTransparency(self);
 }
 
 %end
@@ -91,9 +144,8 @@ static BOOL axs_hg999_shouldClearVideoFeedTabBar(SSTabBar *tabBar) {
     %orig;
     SSTabBarController *rootController = axs_hg999_rootTabBarController();
     if (rootController != self ||
-        !axs_hg999_isHomeVideoFeedTab(self) ||
         ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
-        !axs_hg999_isVideoFullscreenTabBarTransparent() || !self.customTabBar) {
+        !axs_hg999_isTabBarBackgroundTransparent() || !self.customTabBar) {
         return;
     }
 
@@ -104,6 +156,7 @@ static BOOL axs_hg999_shouldClearVideoFeedTabBar(SSTabBar *tabBar) {
                                     refreshForeground:NO
                                         refreshImages:NO];
     }
+    axs_hg999_enforceRootTabBarTransparency(self.customTabBar);
 }
 
 %end

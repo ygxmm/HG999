@@ -5,7 +5,7 @@
 - **目标应用：** `com.phoenix.video`。上传的声明包来自 Eggplant 7.4.5 / build 7.4.5.33；本轮只读真机探针确认当前安装运行版本为 7.4.7。涉及 TabBar 的运行时 selector 已以当前运行时信息校准，旧版本声明仅作结构参考。
 - **软件包标识：** `com.axs.hg999`。
 - **代码命名空间：** `AxsHG999`。
-- **功能：** 在红果原生设置列表最前方新增独立分组“HG999”；原有设置分组保持原顺序，不倒序、不重排。点击后打开标题为“HG999”的一级设置页。页面采用 iOS 分组列表和系统导航栏风格；首个开关为“视频全屏播放底栏透明”，默认关闭。用户确认范围为**首页竖屏短视频流**：开启时将视频分页 viewport / cell / 播放器画面扩至列表宿主整屏高度，使画面延伸到首页 TabBar 背后；TabBar 背景透明、按钮和视频互动控件维持原位。关闭时恢复红果原生 viewport 高度；横屏和其他页面不处理。
+- **功能：** 在红果原生设置列表最前方新增独立分组“HG999”；原有设置分组保持原顺序，不倒序、不重排。点击后打开标题为“HG999”的一级设置页。页面采用 iOS 分组列表和系统导航栏风格，包含两个相邻但互不联动的开关：“视频全屏播放”只控制首页竖屏短视频 viewport / cell / 播放器扩至宿主整屏；“底栏背景透明”只控制根标签控制器下所有页面的 TabBar 背景层，按钮和文字保持原位。两项分别用独立容器内偏好键保存，首次安装默认关闭；旧版单开关用户在对应新键缺失时继承旧值。关闭视频全屏会恢复首页视频原生高度，其他页面内容几何、横屏和播放器布局不受底栏透明设置影响。
 - **注入范围：** `AxsHG999.plist` 仅匹配 `com.phoenix.video`。设置列表由单一 `%hook SSSettingViewController` 扩展；视频底栏外观通过独立 Hook 模块处理。
 
 ## 模块结构
@@ -14,12 +14,11 @@
 - `Hooks/AxsHG999Main.xm`：初始化配置模块。
 - `Hooks/AxsHG999SettingsEntry.xm`：只负责向原生设置列表注入入口分组。
 - `Hooks/AxsHG999SettingsPage.xm`：实现 HG999 首层页面与功能列表。
-- `Hooks/AxsHG999VideoFullscreen.xm`：以当前根控制器、首页视频 Feed 控制器身份和底部 Feed 标签状态为门控，按 Eggplant 7.4.7 实际 `applyTabBarAppearanceStyle:refreshForeground:refreshImages:` selector 透明化 TabBar 背景。
+- `Hooks/AxsHG999VideoFullscreen.xm`：只按根 `SSTabBarController` 和其 `customTabBar` 实例身份门控底栏透明；首页视频 Feed 的内容扩高仍由独立布局模块按首页竖屏短视频条件处理。
 - `Hooks/AxsHG999FullscreenLayout.xm`：开启时把首页竖屏短视频列表与 IGList 视频分页扩到宿主全高；播放器画面跟随 cell 延伸到 TabBar 后方；互动控件调用红果原生 `setContentInsetBottom:` 保持在 TabBar 上沿。关闭时按方向恢复记录的原生 viewport 高度，跨到底栏其他标签关闭也会恢复，并重新对齐当前作品。
-- `Sources/AxsHG999FullscreenSetting.m`：使用红果 `SSSettingTableViewCell.switchChangedCallback` 原生回调保存开关，并触发底栏外观与视频视口刷新；不额外给 `SSMaterialSwitch` 叠加第二个事件 target。
+- `Sources/AxsHG999FullscreenSetting.m`：按 DYYY 的独立 identifier/偏好键组织方式，把“视频全屏播放”和“底栏背景透明”做成两个独立状态；UI 仍使用红果原生 `switchChangedCallback`，全屏只刷新列表布局，透明只刷新 TabBar 外观。旧合并键仅作为缺失新键时的兼容回退。
 - `Sources/AxsHG999NativeSettings.m`：运行时查找红果私有单元格并创建，不让私有类产生静态链接依赖。
 - `Sources/AxsHG999SettingsEntry.m`：构造 HG999 原生入口行并负责页面跳转。
-- `Sources/AxsHG999FullscreenSetting.m`：使用红果 `SSSettingTableViewCell.switchChangedCallback` 原生回调保存开关，并触发底栏外观与视频视口刷新；不额外给 `SSMaterialSwitch` 叠加第二个事件 target。
 - `Sources/AxsHG999Config.m`、`AxsHG999Preferences.m`、`AxsHG999Paths.m`：分别管理配置快照、容器内偏好文件读写和越狱资源路径适配。开关配置保存在 Eggplant 沙盒的 `Library/Application Support/HG999/preferences.plist`；不用越狱全局偏好目录。
 - `Sources/AxsHG999Config.h`、`AxsHG999Preferences.h`、`AxsHG999Paths.h`：仅为工程模板兼容转发头；实际声明都集中在 `Headers/AxsHG999Private.h`。
 
@@ -33,7 +32,7 @@
 
 用户补充的 7.4.7.32 页面运行时 ZIP 显示：Feed 根容器高 852pt；短视频 `FQVCollectionView`、IGList 视频页 `FQVShortVideoSectionController -sizeForItemAt:`、cell、`FQVPlayer` 和 `TTPlayerView` 都只有 762pt；底部 `SSTabBar` 从 y=768 开始，形成 90pt 保留区。旧 5.2.0-5 只处理底栏样式，不修改这些尺寸，因此不能将画面铺到屏幕底部。
 
-当前本地源码加入同一开关控制的几何扩展：Feed viewport 与 IGList 视频页随宿主扩到 852pt，视频画面随 cell 扩展；播放器控制层保持在原 TabBar 上沿的安全高度，并尽量恢复当前视频页索引；关闭开关恢复记录的原生列表高度。横屏与其他页面不处理。此修改目前只完成源代码和静态检查，尚未 CI 编译或真机验收。
+当前本地源码已将两个开关拆开：`video_fullscreen_enabled` 只驱动首页竖屏 Feed viewport / IGList 视频分页 / 播放器几何，关闭时恢复记录的原生列表高度；`tab_bar_background_transparent` 只驱动所有根标签页的 SSTabBar 背景层。为兼容升级，任一新键缺失时暂时回退读取旧合并键 `video_fullscreen_tab_bar_transparent`，用户分别改动新开关后即各自独立。横屏与其他页面内容几何不处理；本地源码和静态测试已更新，尚未 CI 编译或安装验收。
 
 ## 设置置顶闪退候选修正
 

@@ -127,10 +127,17 @@ UITableViewCell *axs_hg999_dequeueNativeSettingCell(UITableView *tableView,
 extern "C" {
 #endif
 
-// 创建首个功能开关单元格，并在变更后写入配置。
-UITableViewCell *axs_hg999_createVideoFullscreenOptionCell(UITableView *tableView);
-BOOL axs_hg999_isVideoFullscreenTabBarTransparent(void);
-BOOL axs_hg999_setVideoFullscreenTabBarTransparent(BOOL enabled);
+// 构造全屏播放和底栏背景透明两个独立的原生开关行。
+UITableViewCell *axs_hg999_createVideoFullscreenOptionCell(UITableView *tableView,
+                                                          BOOL topCorner,
+                                                          BOOL bottomCorner);
+UITableViewCell *axs_hg999_createTabBarTransparencyOptionCell(UITableView *tableView,
+                                                             BOOL topCorner,
+                                                             BOOL bottomCorner);
+BOOL axs_hg999_isVideoFullscreenEnabled(void);
+BOOL axs_hg999_setVideoFullscreenEnabled(BOOL enabled);
+BOOL axs_hg999_isTabBarBackgroundTransparent(void);
+BOOL axs_hg999_setTabBarBackgroundTransparent(BOOL enabled);
 void axs_hg999_refreshVideoTabBarAppearance(void);
 void axs_hg999_refreshVideoFeedLayout(void);
 

@@ -82,6 +82,9 @@ jobs:
       - name: Verify fullscreen layout contract
         run: python3 Tests/check_fullscreen_layout.py
 
+      - name: Verify independent fullscreen and transparency settings
+        run: python3 Tests/check_independent_video_settings.py
+
       - name: Verify native settings order contract
         run: python3 Tests/check_settings_order.py
 
