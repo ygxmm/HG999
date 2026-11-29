@@ -37,7 +37,7 @@ static SSTabBarAppearanceStyle *axs_hg999_transparentTabBarStyle(
     style.selectedImageColor = nativeStyle.selectedImageColor;
     style.lightViewAlpha = 0.0;
     style.darkViewAlpha = 0.0;
-    style.buttonAlpha = nativeStyle.buttonAlpha;
+    style.buttonAlpha = 1.0;
     return style;
 }
 
@@ -110,6 +110,17 @@ static void axs_hg999_enforceRootTabBarTransparency(SSTabBar *tabBar) {
         UIView *lineView = (UIView *)lineValue;
         lineView.alpha = 0.0;
         lineView.hidden = YES;
+    }
+
+    // 红果的 appearanceStyle 某些状态会给 SSTabBarTextButton 传 alpha=0；恢复原生可见状态。
+    id contentValue = axs_hg999_backgroundValueForKey(tabBar, @"contentView");
+    if ([contentValue isKindOfClass:UIView.class] && [contentValue superview] == tabBar) {
+        for (UIView *button in ((UIView *)contentValue).subviews) {
+            if ([NSStringFromClass(button.class) containsString:@"SSTabBarTextButton"] &&
+                button.alpha <= 0.01) {
+                button.alpha = 1.0;
+            }
+        }
     }
 }
 
