@@ -443,13 +443,6 @@ static BOOL axs_hg999_playerRenderBindingMatches(AxsHG999PlayerRenderBinding *bi
         axs_hg999_renderViewForSelector(owner, @selector(playerSuperView)) == mediaContainer;
 }
 
-static BOOL axs_hg999_playerRenderBindingIsAttached(AxsHG999PlayerRenderBinding *binding) {
-    return binding && !binding.recycling &&
-        axs_hg999_playerRenderBinding(binding.owner) == binding &&
-        axs_hg999_playerRenderBinding(binding.player) == binding &&
-        axs_hg999_playerRenderBindingMatches(binding);
-}
-
 static AxsHG999PlayerRenderBinding *axs_hg999_bindPlayerRender(
     UIView *cellView, UIView *mediaContainer, UIView *playerView) {
     AxsHG999PlayerRenderBinding *binding = [AxsHG999PlayerRenderBinding new];
