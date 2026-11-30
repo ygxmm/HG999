@@ -417,7 +417,7 @@ static void axs_hg999_restorePlayerRenderGeometry(
     // The cache restore is independent of view availability after renderer teardown.
     axs_hg999_clearPlayerRenderGeometry(state);
     UIView *playerView = state.player;
-    AxsHG999PlayerRects current = {0};
+    AxsHG999PlayerRects current = {};
     BOOL haveCaches = axs_hg999_playerCacheSelectorsAvailable(playerView);
     if (haveCaches) {
         current.playerCache =
@@ -549,12 +549,12 @@ static void axs_hg999_applyPlayerRenderGeometry(UIView *cellView,
         playerState = nil;
     }
 
-    AxsHG999PlayerRects current = {0};
+    AxsHG999PlayerRects current = {};
     if (!axs_hg999_readPlayerRects(playerView, mediaContainer, containerView,
                                    renderView, &current)) {
         return;
     }
-    AxsHG999PlayerRects target = {0};
+    AxsHG999PlayerRects target = {};
     target.playerCache = targetFrame;
     target.containerCache = targetFrame;
     target.containerFrame = targetFrame;
@@ -610,8 +610,10 @@ static void axs_hg999_applyPlayerRenderGeometry(UIView *cellView,
     [renderView setNeedsLayout];
     [renderView layoutIfNeeded];
 
+    AxsHG999PlayerRects applied = state.applied;
     axs_hg999_readPlayerRects(playerView, mediaContainer, containerView,
-                              renderView, &state.applied);
+                              renderView, &applied);
+    state.applied = applied;
     state.hasApplied = YES;
     objc_setAssociatedObject(cellView, &axs_hg999_playerRenderGeometryKey, state,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
