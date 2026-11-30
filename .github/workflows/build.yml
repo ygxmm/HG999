@@ -88,6 +88,12 @@ jobs:
       - name: Verify native settings order contract
         run: python3 Tests/check_settings_order.py
 
+      - name: Verify player render surface contract
+        run: python3 Tests/check_player_render_surface.py
+
+      - name: Verify reversible tab bar transparency contract
+        run: python3 Tests/check_tabbar_setter_contract.py
+
       - name: Build Package
         run: |
           sh build.sh "${{ matrix.build_variant }}"

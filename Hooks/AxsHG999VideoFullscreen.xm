@@ -13,44 +13,20 @@ static SSTabBarController *axs_hg999_rootTabBarController(void) {
                                            @selector(getRootTabBarController));
 }
 
-// 复制红果当前样式，只将底栏背景相关字段改为透明。
-static SSTabBarAppearanceStyle *axs_hg999_transparentTabBarStyle(
-    SSTabBarAppearanceStyle *nativeStyle) {
-    if (!nativeStyle) {
-        return nil;
-    }
-
-    Class styleClass = objc_getClass("SSTabBarAppearanceStyle");
-    if (!styleClass) {
-        return nil;
-    }
-    id allocated = ((id (*)(id, SEL))objc_msgSend)(styleClass, @selector(alloc));
-    id styleObject = ((id (*)(id, SEL))objc_msgSend)(allocated, @selector(init));
-    SSTabBarAppearanceStyle *style = styleObject;
-    style.ratio = nativeStyle.ratio;
-    style.darkMode = nativeStyle.darkMode;
-    style.foregroundStyle = nativeStyle.foregroundStyle;
-    style.backgroundColor = [UIColor clearColor];
-    style.textColor = nativeStyle.textColor;
-    style.selectedTextColor = nativeStyle.selectedTextColor;
-    style.imageColor = nativeStyle.imageColor;
-    style.selectedImageColor = nativeStyle.selectedImageColor;
-    style.lightViewAlpha = 0.0;
-    style.darkViewAlpha = 0.0;
-    style.buttonAlpha = 1.0;
-    return style;
-}
-
-// 判断目标是否为红果根控制器当前使用的 TabBar；背景透明不按页面类型设门槛。
-static BOOL axs_hg999_shouldClearRootTabBar(SSTabBar *tabBar) {
-    if (!tabBar ||
-        ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
-        !axs_hg999_isTabBarBackgroundTransparent()) {
+// 根栏判定独立于开关；透明关闭时仍需识别并恢复已处理的背景视图。
+static BOOL axs_hg999_isRootTabBar(SSTabBar *tabBar) {
+    if (!tabBar) {
         return NO;
     }
 
     SSTabBarController *controller = axs_hg999_rootTabBarController();
     return controller && controller.customTabBar == tabBar;
+}
+
+static BOOL axs_hg999_shouldClearRootTabBar(SSTabBar *tabBar) {
+    return axs_hg999_isRootTabBar(tabBar) &&
+           [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
+           axs_hg999_isTabBarBackgroundTransparent();
 }
 
 // 动态读取私有背景 ivar，避免产生私有类或 ivar 的静态链接依赖。
@@ -63,86 +39,212 @@ static id axs_hg999_backgroundValueForKey(SSTabBar *tabBar, NSString *key) {
     }
 }
 
-static void axs_hg999_clearVisualEffectTree(UIView *view) {
-    if (!view) {
-        return;
-    }
+static char axs_hg999_tabBarStateKey;
 
-    NSString *className = NSStringFromClass(view.class);
-    BOOL isEffectView = [view isKindOfClass:UIVisualEffectView.class];
-    BOOL isEffectImplementation = [className hasPrefix:@"_UIVisualEffect"];
-    if (!isEffectView && !isEffectImplementation) {
-        return;
+static NSMutableDictionary *axs_hg999_tabBarState(SSTabBar *tabBar) {
+    NSMutableDictionary *state = objc_getAssociatedObject(tabBar, &axs_hg999_tabBarStateKey);
+    if (!state) {
+        state = [@{@"snapshots": [NSMutableArray array],
+                   @"updateDepth": @0,
+                   @"writingClear": @NO,
+                   @"writingNative": @NO} mutableCopy];
+        objc_setAssociatedObject(tabBar, &axs_hg999_tabBarStateKey, state,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-
-    view.alpha = 0.0;
-    view.hidden = YES;
-    for (UIView *subview in view.subviews) {
-        axs_hg999_clearVisualEffectTree(subview);
-    }
+    return state;
 }
 
-static void axs_hg999_enforceRootTabBarTransparency(SSTabBar *tabBar) {
-    if (!axs_hg999_shouldClearRootTabBar(tabBar)) {
-        return;
-    }
-
-    tabBar.backgroundColor = [UIColor clearColor];
-    for (NSString *key in @[@"lightEffectView", @"darkEffectView"]) {
+// 只操作已确认的直接背景子视图；不遍历 UIVisualEffectView 内部树。
+static NSArray<UIView *> *axs_hg999_rootTabBarBackgroundViews(SSTabBar *tabBar) {
+    NSMutableArray<UIView *> *views = [NSMutableArray array];
+    for (NSString *key in @[@"lightEffectView", @"darkEffectView", @"lineView"]) {
         id value = axs_hg999_backgroundValueForKey(tabBar, key);
         if ([value isKindOfClass:UIView.class] && [value superview] == tabBar) {
-            axs_hg999_clearVisualEffectTree((UIView *)value);
+            [views addObject:(UIView *)value];
         }
     }
 
     id imageValue = axs_hg999_backgroundValueForKey(tabBar, @"backgroundImageView");
-    if ([imageValue isKindOfClass:UIImageView.class] &&
-        [imageValue superview] == tabBar) {
+    if ([imageValue isKindOfClass:UIImageView.class] && [imageValue superview] == tabBar) {
         UIImageView *backgroundImage = (UIImageView *)imageValue;
         if (backgroundImage.image || backgroundImage.layer.contents) {
-            backgroundImage.alpha = 0.0;
-            backgroundImage.hidden = YES;
+            [views addObject:backgroundImage];
         }
     }
+    return views;
+}
 
-    id lineValue = axs_hg999_backgroundValueForKey(tabBar, @"lineView");
-    if ([lineValue isKindOfClass:UIView.class] && [lineValue superview] == tabBar) {
-        UIView *lineView = (UIView *)lineValue;
-        lineView.alpha = 0.0;
-        lineView.hidden = YES;
+static NSArray<UIView *> *axs_hg999_rootTabBarButtons(SSTabBar *tabBar) {
+    id value = axs_hg999_backgroundValueForKey(tabBar, @"contentView");
+    if (![value isKindOfClass:UIView.class] || [value superview] != tabBar) {
+        return @[];
     }
 
-    // 红果的 appearanceStyle 某些状态会给 SSTabBarTextButton 传 alpha=0；恢复原生可见状态。
-    id contentValue = axs_hg999_backgroundValueForKey(tabBar, @"contentView");
-    if ([contentValue isKindOfClass:UIView.class] && [contentValue superview] == tabBar) {
-        for (UIView *button in ((UIView *)contentValue).subviews) {
-            if ([NSStringFromClass(button.class) containsString:@"SSTabBarTextButton"] &&
-                button.alpha <= 0.01) {
-                button.alpha = 1.0;
+    NSMutableArray<UIView *> *buttons = [NSMutableArray array];
+    for (UIView *view in ((UIView *)value).subviews) {
+        if ([NSStringFromClass(view.class) containsString:@"SSTabBarTextButton"]) {
+            [buttons addObject:view];
+        }
+    }
+    return buttons;
+}
+
+static void axs_hg999_rememberNativeBackgroundColor(SSTabBar *tabBar, UIColor *color) {
+    axs_hg999_tabBarState(tabBar)[@"nativeBackgroundColor"] = color ?: NSNull.null;
+}
+
+static void axs_hg999_restoreRootTabBarBackgroundViews(SSTabBar *tabBar) {
+    NSMutableArray *snapshots = axs_hg999_tabBarState(tabBar)[@"snapshots"];
+    for (NSDictionary *snapshot in [snapshots copy]) {
+        UIView *view = snapshot[@"view"];
+        view.alpha = [snapshot[@"alpha"] doubleValue];
+        if (!snapshot[@"alphaOnly"]) {
+            view.hidden = [snapshot[@"hidden"] boolValue];
+        }
+    }
+    [snapshots removeAllObjects];
+}
+
+static void axs_hg999_maskRootTabBarBackgroundViews(SSTabBar *tabBar) {
+    NSMutableDictionary *state = axs_hg999_tabBarState(tabBar);
+    NSMutableArray *snapshots = state[@"snapshots"];
+    for (UIView *view in axs_hg999_rootTabBarBackgroundViews(tabBar)) {
+        BOOL hasSnapshot = NO;
+        for (NSDictionary *snapshot in snapshots) {
+            if (snapshot[@"view"] == view) {
+                hasSnapshot = YES;
+                break;
             }
         }
+        if (!hasSnapshot) {
+            [snapshots addObject:@{@"view": view,
+                                  @"alpha": @(view.alpha),
+                                  @"hidden": @(view.hidden)}];
+        }
+        view.alpha = 0.0;
+        view.hidden = YES;
+    }
+
+    for (UIView *button in axs_hg999_rootTabBarButtons(tabBar)) {
+        if (button.alpha > 0.01) {
+            continue;
+        }
+        BOOL hasSnapshot = NO;
+        for (NSDictionary *snapshot in snapshots) {
+            if (snapshot[@"view"] == button) {
+                hasSnapshot = YES;
+                break;
+            }
+        }
+        if (!hasSnapshot) {
+            [snapshots addObject:@{@"view": button,
+                                  @"alpha": @(button.alpha),
+                                  @"alphaOnly": @YES}];
+        }
+        button.alpha = 1.0;
+    }
+}
+
+static void axs_hg999_writeClearBackground(SSTabBar *tabBar) {
+    NSMutableDictionary *state = axs_hg999_tabBarState(tabBar);
+    state[@"writingClear"] = @YES;
+    tabBar.backgroundColor = [UIColor clearColor];
+    state[@"writingClear"] = @NO;
+}
+
+static void axs_hg999_writeNativeBackgroundColor(SSTabBar *tabBar) {
+    id nativeColor = axs_hg999_tabBarState(tabBar)[@"nativeBackgroundColor"];
+    if (!nativeColor) {
+        return;
+    }
+    UIColor *color = nativeColor == NSNull.null ? nil : nativeColor;
+    if (![tabBar.backgroundColor isEqual:color]) {
+        NSMutableDictionary *state = axs_hg999_tabBarState(tabBar);
+        state[@"writingNative"] = @YES;
+        tabBar.backgroundColor = color;
+        state[@"writingNative"] = @NO;
+    }
+}
+
+static void axs_hg999_beginNativeTabBarUpdate(SSTabBar *tabBar) {
+    if (!axs_hg999_isRootTabBar(tabBar)) {
+        return;
+    }
+    axs_hg999_restoreRootTabBarBackgroundViews(tabBar);
+    NSMutableDictionary *state = axs_hg999_tabBarState(tabBar);
+    if (!state[@"nativeBackgroundColor"]) {
+        axs_hg999_rememberNativeBackgroundColor(tabBar, tabBar.backgroundColor);
+    }
+    state[@"updateDepth"] = @([state[@"updateDepth"] integerValue] + 1);
+}
+
+static void axs_hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
+    if (!tabBar) {
+        return;
+    }
+    NSMutableDictionary *state = objc_getAssociatedObject(tabBar, &axs_hg999_tabBarStateKey);
+    if (!state) {
+        return;
+    }
+    NSInteger depth = MAX(0, [state[@"updateDepth"] integerValue] - 1);
+    state[@"updateDepth"] = @(depth);
+    if (depth > 0) {
+        return;
+    }
+
+    if (axs_hg999_shouldClearRootTabBar(tabBar)) {
+        if (![tabBar.backgroundColor isEqual:[UIColor clearColor]]) {
+            axs_hg999_writeClearBackground(tabBar);
+        }
+        axs_hg999_maskRootTabBarBackgroundViews(tabBar);
+    } else {
+        axs_hg999_restoreRootTabBarBackgroundViews(tabBar);
+        axs_hg999_writeNativeBackgroundColor(tabBar);
     }
 }
 
 %hook SSTabBar
 
+- (void)setBackgroundColor:(UIColor *)color {
+    if (!axs_hg999_isRootTabBar(self)) {
+        %orig(color);
+        return;
+    }
+
+    NSMutableDictionary *state = axs_hg999_tabBarState(self);
+    BOOL writingClear = [state[@"writingClear"] boolValue];
+    BOOL writingNative = [state[@"writingNative"] boolValue];
+    BOOL transparent = axs_hg999_shouldClearRootTabBar(self);
+    BOOL nestedInNativeUpdate = [state[@"updateDepth"] integerValue] > 0;
+    if (!nestedInNativeUpdate) {
+        axs_hg999_restoreRootTabBarBackgroundViews(self);
+    }
+    if (!writingClear && !writingNative) {
+        axs_hg999_rememberNativeBackgroundColor(self, color);
+    }
+
+    if (transparent) {
+        %orig([UIColor clearColor]);
+        if (!nestedInNativeUpdate && !writingClear) {
+            axs_hg999_maskRootTabBarBackgroundViews(self);
+        }
+    } else {
+        %orig(color);
+    }
+}
+
 - (void)applyTabBarAppearanceStyle:(SSTabBarAppearanceStyle *)style
                   refreshForeground:(BOOL)refreshForeground
                       refreshImages:(BOOL)refreshImages {
-    SSTabBarAppearanceStyle *transparentStyle =
-        axs_hg999_shouldClearRootTabBar(self)
-            ? axs_hg999_transparentTabBarStyle(style) : nil;
-    if (transparentStyle) {
-        %orig(transparentStyle, refreshForeground, refreshImages);
-    } else {
-        %orig;
-    }
-    axs_hg999_enforceRootTabBarTransparency(self);
+    axs_hg999_beginNativeTabBarUpdate(self);
+    %orig;
+    axs_hg999_endNativeTabBarUpdate(self);
 }
 
 - (void)layoutSubviews {
+    axs_hg999_beginNativeTabBarUpdate(self);
     %orig;
-    axs_hg999_enforceRootTabBarTransparency(self);
+    axs_hg999_endNativeTabBarUpdate(self);
 }
 
 %end
@@ -152,22 +254,11 @@ static void axs_hg999_enforceRootTabBarTransparency(SSTabBar *tabBar) {
 - (void)settleBottomTabBarAppearanceWithTabModel:(id)tabModel
                               useVideoFeedStyle:(BOOL)useVideoFeedStyle
                             sourceViewController:(id)sourceViewController {
-    %orig;
     SSTabBarController *rootController = axs_hg999_rootTabBarController();
-    if (rootController != self ||
-        ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
-        !axs_hg999_isTabBarBackgroundTransparent() || !self.customTabBar) {
-        return;
-    }
-
-    SSTabBarAppearanceStyle *transparentStyle =
-        axs_hg999_transparentTabBarStyle(self.customTabBar.appearanceStyle);
-    if (transparentStyle) {
-        [self.customTabBar applyTabBarAppearanceStyle:transparentStyle
-                                    refreshForeground:NO
-                                        refreshImages:NO];
-    }
-    axs_hg999_enforceRootTabBarTransparency(self.customTabBar);
+    SSTabBar *tabBar = rootController == self ? self.customTabBar : nil;
+    axs_hg999_beginNativeTabBarUpdate(tabBar);
+    %orig;
+    axs_hg999_endNativeTabBarUpdate(tabBar);
 }
 
 %end
