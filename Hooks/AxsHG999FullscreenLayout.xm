@@ -6,6 +6,7 @@
 static char axs_hg999_nativeViewportHeightsKey;
 static char axs_hg999_nativeViewportGapKey;
 static char axs_hg999_lastControlInsetKey;
+static char axs_hg999_playerControlGeometryKey;
 static char axs_hg999_playerRenderGeometryKey;
 
 // 获取红果当前根标签栏控制器。
@@ -621,6 +622,131 @@ static void axs_hg999_applyPlayerRenderGeometry(UIView *cellView,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+static CGRect axs_hg999_fullscreenRenderRect(CGRect cellBounds) {
+    return CGRectMake(0.0, 0.0, cellBounds.size.width, cellBounds.size.height);
+}
+
+static CGRect axs_hg999_playerControlRect(CGRect native,
+                                           CGFloat originalHeight) {
+    if (originalHeight <= 0.0) {
+        return native;
+    }
+    CGRect target = native;
+    target.size.height = MIN(native.size.height, originalHeight);
+    return target;
+}
+
+static BOOL axs_hg999_shouldRestorePlayerControlRect(CGRect cellBoundsAtApply,
+                                                      CGRect currentCellBounds,
+                                                      CGRect currentControl,
+                                                      CGRect appliedControl) {
+    return CGRectEqualToRect(cellBoundsAtApply, currentCellBounds) &&
+           CGRectEqualToRect(currentControl, appliedControl);
+}
+
+@interface AxsHG999PlayerControlGeometry : NSObject
+@property (nonatomic, weak) UIView *owner;
+@property (nonatomic, weak) UIView *controlView;
+@property (nonatomic, weak) UIView *superview;
+@property (nonatomic, assign) CGRect cellBounds;
+@property (nonatomic, assign) CGRect baseline;
+@property (nonatomic, assign) CGRect applied;
+@property (nonatomic, assign) BOOL hasApplied;
+@end
+
+@implementation AxsHG999PlayerControlGeometry
+@end
+
+static AxsHG999PlayerControlGeometry *axs_hg999_cellControlGeometry(UIView *cellView) {
+    id value = objc_getAssociatedObject(cellView, &axs_hg999_playerControlGeometryKey);
+    return [value isKindOfClass:[AxsHG999PlayerControlGeometry class]]
+        ? (AxsHG999PlayerControlGeometry *)value : nil;
+}
+
+static void axs_hg999_clearPlayerControlGeometry(UIView *cellView,
+                                                  AxsHG999PlayerControlGeometry *state) {
+    if (cellView && state &&
+        objc_getAssociatedObject(cellView, &axs_hg999_playerControlGeometryKey) == state) {
+        objc_setAssociatedObject(cellView, &axs_hg999_playerControlGeometryKey, nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+static void axs_hg999_restoreCellControlGeometry(UIView *cellView) {
+    AxsHG999PlayerControlGeometry *state = axs_hg999_cellControlGeometry(cellView);
+    if (!state) {
+        return;
+    }
+    UIView *controlView = state.controlView;
+    BOOL sameBinding = state.owner == cellView && controlView &&
+                       controlView.superview == state.superview && state.superview;
+    if (state.hasApplied && sameBinding &&
+        axs_hg999_shouldRestorePlayerControlRect(state.cellBounds, cellView.bounds,
+                                                  controlView.frame, state.applied)) {
+        CGRect restored = axs_hg999_originalPlayerRect(state.baseline, state.applied,
+                                                       controlView.frame);
+        if (!CGRectEqualToRect(restored, controlView.frame)) {
+            controlView.frame = restored;
+            [controlView setNeedsLayout];
+            [controlView layoutIfNeeded];
+        }
+    }
+    // On disable/reuse, native layout is authoritative. Never replay a stale snapshot
+    // after the cell bounds or control-view identity/parent changed.
+    axs_hg999_clearPlayerControlGeometry(cellView, state);
+}
+
+static void axs_hg999_applyPlayerControlGeometry(UIView *cellView,
+                                                  UIView *controlView,
+                                                  CGFloat originalHeight) {
+    if (!cellView || !controlView || originalHeight <= 0.0) {
+        return;
+    }
+    AxsHG999PlayerControlGeometry *state = axs_hg999_cellControlGeometry(cellView);
+    if (state && (state.owner != cellView || state.controlView != controlView ||
+                  state.superview != controlView.superview)) {
+        axs_hg999_restoreCellControlGeometry(cellView);
+        state = nil;
+    }
+
+    CGRect current = controlView.frame;
+    // The saved baseline is the pre-plugin frame constrained to the native
+    // content viewport, never the already-expanded full-height UI root.
+    CGRect baseline = axs_hg999_playerControlRect(current, originalHeight);
+    if (state && state.hasApplied && CGRectEqualToRect(current, state.applied)) {
+        baseline = state.baseline;
+    }
+    CGRect target = axs_hg999_playerControlRect(baseline, originalHeight);
+    // Origin and width track native layout; only the vertical extent is capped.
+    target.origin = current.origin;
+    target.size.width = current.size.width;
+    if (CGRectEqualToRect(current, target)) {
+        if (state) {
+            axs_hg999_clearPlayerControlGeometry(cellView, state);
+        }
+        return;
+    }
+
+    if (!state) {
+        state = [AxsHG999PlayerControlGeometry new];
+        state.owner = cellView;
+        state.controlView = controlView;
+        state.superview = controlView.superview;
+    }
+    state.cellBounds = cellView.bounds;
+    state.baseline = baseline;
+    state.applied = target;
+    state.hasApplied = YES;
+    objc_setAssociatedObject(cellView, &axs_hg999_playerControlGeometryKey, state,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+
+    // Resize the real overlay root once and let UIKit relayout its descendants.
+    // Do not hand-adjust buttons, interaction lists, or the progress bar.
+    controlView.frame = target;
+    [controlView setNeedsLayout];
+    [controlView layoutIfNeeded];
+}
+
 static void axs_hg999_restorePlayerControlInset(UIView *controlView) {
     if (!controlView) {
         return;
@@ -656,14 +782,17 @@ static void axs_hg999_restorePlayerControlInset(UIView *controlView) {
     BOOL enabled = isHomeFeedCell && activeFeedController == feedController &&
                    [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
                    axs_hg999_isVideoFullscreenEnabled();
+    if (!enabled) {
+        // %orig has already run; release only a still-owned overlay clamp.
+        axs_hg999_restoreCellControlGeometry(cellView);
+    }
 
     UIView *mediaContainer =
         ((id (*)(id, SEL))objc_msgSend)(self, @selector(playerSuperView));
     UIView *playerView = ((id (*)(id, SEL))objc_msgSend)(self, @selector(vPlayer));
     if (enabled && mediaContainer && playerView &&
         playerView.superview == mediaContainer) {
-        CGRect renderTargetFrame = CGRectMake(
-            0.0, 0.0, cellView.bounds.size.width, cellView.bounds.size.height);
+        CGRect renderTargetFrame = axs_hg999_fullscreenRenderRect(cellView.bounds);
         axs_hg999_applyPlayerRenderGeometry(
             cellView, mediaContainer, playerView, renderTargetFrame);
     } else {
@@ -685,6 +814,12 @@ static void axs_hg999_restorePlayerControlInset(UIView *controlView) {
         CGFloat bottomInset = enabled && originalHeight > 0.0
             ? MAX(0.0, cellView.bounds.size.height - originalHeight)
             : 0.0;
+        if (enabled && originalHeight > 0.0) {
+            axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight);
+            // The root is now clamped to the native viewport. A positive delta here
+            // would apply the old 90pt compensation a second time, so clear it.
+            bottomInset = 0.0;
+        }
         NSNumber *previousInset = objc_getAssociatedObject(
             controlView, &axs_hg999_lastControlInsetKey);
         if ([controlView respondsToSelector:@selector(setContentInsetBottom:)] &&
@@ -701,6 +836,7 @@ static void axs_hg999_restorePlayerControlInset(UIView *controlView) {
 - (void)resetToRecycle {
     UIView *cellView = (UIView *)self;
     axs_hg999_restoreCellRenderGeometry(cellView);
+    axs_hg999_restoreCellControlGeometry(cellView);
     UIView *controlView =
         ((id (*)(id, SEL))objc_msgSend)(self, @selector(vPlayerControlView));
     axs_hg999_restorePlayerControlInset(controlView);

@@ -27,7 +27,12 @@ checks = {
     "关闭开关时能跨标签恢复原始分页": "activeFeedController ?:" in layout and "axs_hg999_findVideoFeedController(tabController, 0)" in layout and "CGFloat targetHeight = enabled ? boundsSize.height : originalHeight;" in layout,
     "开关分别刷新外观与内容布局": "axs_hg999_refreshVideoFeedLayout()" in setting and "axs_hg999_refreshVideoTabBarAppearance()" in setting,
     "底栏原生外观不复制伪样式": "axs_hg999_transparentTabBarStyle" not in style and "style.backgroundColor =" not in style and "SSTabBarAppearanceStyle *style =" not in style and "%orig;" in style,
-    "关闭视频全屏只恢复分页，控制层沿用原生 inset 锚点": "bottomInset = enabled && originalHeight > 0.0" in layout and "setContentInsetBottom:" in layout and "controlView.frame" not in layout,
+    "全屏 renderer 保持全高且 UI overlay 根限在原生 viewport": all(
+        token in layout for token in ["axs_hg999_fullscreenRenderRect", "axs_hg999_applyPlayerControlGeometry",
+                                     "target.size.height = MIN(native.size.height, originalHeight)",
+                                     "controlView.frame = target", "bottomInset = 0.0;"])
+        and "axs_hg999_applyPlayerRenderGeometry(" in layout
+        and "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight);\n            // The root is now clamped" in layout,
     "首页全屏 setter 能在设置页压栈时找到当前首页 Feed": "static UIViewController *axs_hg999_homePortraitFeedController(void)" in layout and "tabController.isBottomFeedTab" in layout and "axs_hg999_findVideoFeedController(tabController, 0)" in layout and "tabController.selectedViewController" not in layout[layout.find("static UIViewController *axs_hg999_homePortraitFeedController"):layout.find("// 搜索已加载的首页视频流")],
     "HG999 子页面不复用红果私有设置 cell": "UISwitch" in page and "SSSettingTableViewCell" not in page and "self.tableView.rowHeight = 48.0" in page,
     "唯一声明头含布局刷新函数": private.count("axs_hg999_refreshVideoFeedLayout") == 1,

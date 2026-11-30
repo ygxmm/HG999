@@ -30,6 +30,12 @@ player_hook = layout.partition("%hook FQVShortVideoPlayerCellView\n")[2].partiti
 apply = body("static void axs_hg999_applyPlayerRenderGeometry(")
 restore = body("static void axs_hg999_restorePlayerRenderGeometry(")
 recycle = body("- (void)resetToRecycle", player_hook)
+cell_layout = body("- (void)layoutSubviews", player_hook)
+apply_control = body("static void axs_hg999_applyPlayerControlGeometry(")
+restore_control = body("static void axs_hg999_restoreCellControlGeometry(")
+render_policy = body("static CGRect axs_hg999_fullscreenRenderRect(")
+control_policy = body("static CGRect axs_hg999_playerControlRect(")
+restore_policy = body("static BOOL axs_hg999_shouldRestorePlayerControlRect(")
 policy = body("static CGRect axs_hg999_originalPlayerRect(")
 
 # ObjC 接线只能静态核对；随后用主机 C 编译器执行生产源码中的几何归属规则。
@@ -55,12 +61,36 @@ checks = {
         token in restore for token in ["containerView == state.containerView", "renderView == state.renderView",
                                        "axs_hg999_originalPlayerRect("])
         and "state.player != playerView" in apply,
-    "回收通过 cell 查旧快照并在原生拆卸之前还原": ordered(
-        recycle, "axs_hg999_restoreCellRenderGeometry(", "axs_hg999_restorePlayerControlInset(controlView)", "%orig"),
-    "关态或离开目标列表释放快照，控件不改 frame": "axs_hg999_restoreCellRenderGeometry(cellView)" in player_hook
-        and "[cellView isDescendantOfView:listController.view]" in player_hook
-        and "bottomInset = enabled && originalHeight > 0.0" in player_hook
-        and "setContentInsetBottom:" in player_hook and "controlView.frame" not in layout,
+    "回收在原生拆卸之前清除媒体和控件快照": ordered(
+        recycle, "axs_hg999_restoreCellRenderGeometry(cellView)",
+        "axs_hg999_restoreCellControlGeometry(cellView)", "%orig"),
+    "非目标 cell 或关闭时先释放控件快照再交给原生布局": ordered(
+        cell_layout, "%orig", "[cellView isDescendantOfView:listController.view]", "if (!enabled)",
+        "axs_hg999_restoreCellControlGeometry(cellView)"),
+    "媒体完整覆盖 cell 且实际控制根限在原生 viewport 高度": ordered(
+        cell_layout, "%orig", "axs_hg999_fullscreenRenderRect(cellView.bounds)",
+        "axs_hg999_applyPlayerRenderGeometry(", "@selector(vPlayerControlView)",
+        "originalHeight = [heightMap[key] doubleValue];",
+        "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight)")
+        and all(token in render_policy for token in ["cellBounds.size.width", "cellBounds.size.height"])
+        and "target.renderFrame = targetFrame;" in apply,
+    "控件根只限高并在布局后清除旧 90pt inset": ordered(
+        apply_control, "axs_hg999_playerControlRect(baseline, originalHeight)",
+        "target.origin = current.origin", "target.size.width = current.size.width",
+        "controlView.frame = target", "[controlView setNeedsLayout]", "[controlView layoutIfNeeded]")
+        and "bottomInset = enabled && originalHeight > 0.0" in cell_layout
+        and "bottomInset = 0.0;" in cell_layout
+        and "@selector(setContentInsetBottom:), bottomInset" in cell_layout
+        and not any(token in apply_control for token in ["infoView.frame =", "rightInteraction.frame =", "progress.frame =", "distribution.frame ="]),
+    "仅同一 cell、根视图和父视图且 plugin frame 未变才恢复": ordered(
+        restore_control, "state.owner == cellView", "controlView.superview == state.superview",
+        "if (state.hasApplied && sameBinding",
+        "axs_hg999_shouldRestorePlayerControlRect(state.cellBounds, cellView.bounds",
+        "axs_hg999_originalPlayerRect(state.baseline, state.applied",
+        "controlView.frame = restored")
+        and "state.controlView != controlView" in apply_control
+        and "return CGRectEqualToRect(cellBoundsAtApply, currentCellBounds)" in restore_policy
+        and "CGRectEqualToRect(currentControl, appliedControl)" in restore_policy,
     "播放器缓存 setter 使用正确的 CGRect 调用签名": "void (*)(id, SEL, CGRect)" in layout
         and "CGRect (*)(id, SEL)" in layout,
     "只有一个 PlayerCell Hook，不切换系统全屏": len(re.findall(r"(?m)^%hook FQVShortVideoPlayerCellView$", layout)) == 1
@@ -76,23 +106,52 @@ compiler = shutil.which("cc")
 if not compiler:
     print("SKIP 主机 cc 不可用；未执行生产几何规则测试")
 else:
-    # 这里代替 CoreGraphics 的只是 CGRect 与比较函数，决策函数体直接取自生产代码。
+    # CoreGraphics 仅以 host 结构体替代；所有被测决策函数均直接提取自生产源码。
     c_source = """
 #include <assert.h>
-typedef struct { double x, y, w, h; } CGRect;
+typedef double CGFloat;
+typedef int BOOL;
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+typedef struct { struct { double x, y; } origin; struct { double width, height; } size; } CGRect;
+static CGRect CGRectMake(double x, double y, double w, double h) {
+    CGRect r = {{x, y}, {w, h}}; return r;
+}
 static int CGRectEqualToRect(CGRect a, CGRect b) {
-    return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+    return a.origin.x == b.origin.x && a.origin.y == b.origin.y &&
+           a.size.width == b.size.width && a.size.height == b.size.height;
 }
 static CGRect original(CGRect native, CGRect applied, CGRect current) {
 """ + policy + """
 }
+static CGRect renderTarget(CGRect cellBounds) {
+""" + render_policy + """
+}
+static CGRect controlTarget(CGRect native, double originalHeight) {
+""" + control_policy + """
+}
+static int canRestore(CGRect cellBoundsAtApply, CGRect currentCellBounds,
+                      CGRect currentControl, CGRect appliedControl) {
+""" + restore_policy + """
+}
 int main(void) {
-    const CGRect native = {0, 0, 393, 762}, applied = {0, 0, 393, 852};
-    const CGRect changed = {0, 10, 393, 784};
-    assert(CGRectEqualToRect(original(native, applied, applied), native));
-    assert(CGRectEqualToRect(original(native, applied, changed), changed));
-    assert(CGRectEqualToRect(original(changed, applied, applied), changed));
-    assert(CGRectEqualToRect(original(native, native, applied), applied));
+    const CGRect cell = {{0, 0}, {393, 852}};
+    const CGRect nativeOverlay = {{0, 0}, {393, 852}};
+    const CGRect originalOverlay = {{0, 0}, {393, 762}};
+    const CGRect shortOverlay = {{5, 8}, {380, 700}};
+    const CGRect shrunkCell = {{0, 0}, {393, 762}};
+    const CGRect changedOverlay = {{0, 4}, {393, 760}};
+    const CGRect renderer = renderTarget(cell);
+    const CGRect clamped = controlTarget(nativeOverlay, 762);
+    assert(renderer.size.width == 393 && renderer.size.height == 852);
+    assert(clamped.origin.x == 0 && clamped.origin.y == 0 &&
+           clamped.size.width == 393 && clamped.size.height == 762);
+    assert(CGRectEqualToRect(controlTarget(clamped, 762), clamped));
+    assert(CGRectEqualToRect(controlTarget(originalOverlay, 762), originalOverlay));
+    assert(CGRectEqualToRect(controlTarget(shortOverlay, 762), shortOverlay));
+    assert(canRestore(cell, cell, clamped, clamped));
+    assert(CGRectEqualToRect(original(nativeOverlay, clamped, clamped), nativeOverlay));
+    assert(!canRestore(cell, shrunkCell, clamped, clamped));
+    assert(CGRectEqualToRect(original(nativeOverlay, clamped, changedOverlay), changedOverlay));
     return 0;
 }
 """
