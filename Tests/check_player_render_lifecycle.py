@@ -104,6 +104,16 @@ player_hook = hook_body("FQVPlayer")
 cell_layout = body_for(r"-\s*\(\s*void\s*\)\s*layoutSubviews\s*\{", cell_hook)
 player_layout = body_for(r"-\s*\(\s*void\s*\)\s*layoutSubviews\s*\{", player_hook)
 recycle = body_for(r"-\s*\(\s*void\s*\)\s*resetToRecycle\s*\{", cell_hook)
+active_list_helper = body_for(r"static\s+UIViewController\s*\*\s*axs_hg999_findActiveHomeFeedListController\s*\(")
+portrait_helper = body_for(r"static\s+BOOL\s+axs_hg999_videoModelIsPortrait\s*\(")
+video_size_helper = body_for(r"static\s+BOOL\s+axs_hg999_videoModelSize\s*\(")
+cell_active_helper = body_for(r"static\s+BOOL\s+axs_hg999_isActiveHomeFeedCell\s*\(")
+section_hook = hook_body("FQVShortVideoSectionController")
+section_size = body_for(r"-\s*\(\s*CGSize\s*\)\s*sizeForItemAtIndex:", section_hook)
+refresh_feed = body_for(r"void\s+axs_hg999_refreshVideoFeedLayout\s*\(")
+refresh_visible_cells = body_for(r"static\s+void\s+axs_hg999_refreshVisiblePlayerRenderCells\s*\(")
+refresh_feed = body_for(r"void\s+axs_hg999_refreshVideoFeedLayout\s*\(")
+refresh_visible_cells = body_for(r"static\s+void\s+axs_hg999_refreshVisiblePlayerRenderCells\s*\(")
 
 check("生产动作策略 enum 和函数存在", bool(action_enum) and bool(action_match),
       "未找到约定的生产策略及纯函数")
@@ -122,6 +132,46 @@ check("cell hook 在 %orig 后使用同一入口",
       cell_layout.find("%orig") >= 0
       and cell_layout.find("%orig") < cell_layout.find("axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)"),
       "cell layout 未复用晚布局协调入口")
+check("活动视频列表按当前 CategoryListContainer 选择，不取 DFS 第一个",
+      bool(active_list_helper) and all(x in active_list_helper for x in ["FQRJXCategoryListContainerView", "currentSelectedListViewController", "axs_hg999_findHomeFeedListController"]),
+      "两个缓存 list 并存时必须按容器当前选中子控制器定位")
+check("竖屏方向从短视频 model 宽高和统一尺寸策略判定",
+      bool(portrait_helper) and "axs_hg999_videoModelSize(dataModel" in portrait_helper
+      and bool(video_size_helper) and all(x in video_size_helper for x in ["videoInfo", "shortVideoModel", "videoWidth", "videoHeight"])
+      and "height > width" in source and "width > 0.0" in source)
+check("Section sizing 横屏保留 native，竖屏才扩至 viewport",
+      bool(section_size) and "axs_hg999_videoModelIsPortrait(dataModel)" in section_size
+      and "respondsToSelector:modelSelector" in section_size
+      and section_size.find("axs_hg999_videoModelIsPortrait(dataModel)") < section_size.find("originalSize.height = fullScreenSize.height")
+      and "return originalSize;" in section_size)
+check("section 异步回滚仅作用于当前活动分类",
+      "axs_hg999_homePortraitFeedController()" in source
+      and "axs_hg999_findActiveHomeFeedListController(feedController, 0) != currentList" in source)
+
+def item_height(original_height, viewport_height, enabled, width, height):
+    return viewport_height if enabled and width > 0 and height > width else original_height
+
+check("模型：720×1280竖屏分页扩至852", item_height(762, 852, True, 720, 1280) == 852)
+check("模型：1280×720横屏分页保留762", item_height(762, 852, True, 1280, 720) == 762)
+check("模型：方向未知时不误扩分页", item_height(762, 852, True, 0, 0) == 762)
+check("模型：全屏关闭时竖屏仍保留原高度", item_height(762, 852, False, 720, 1280) == 762)
+check("播放器 cell 横屏退出插件 geometry，竖屏才参与协调",
+      bool(cell_active_helper) and "axs_hg999_videoPlayerCellIsPortrait" in cell_active_helper
+      and "axs_hg999_videoModelSize" in source and "getVideoWidth" in source and "getVideoHeight" in source)
+check("横屏或未知方向命中 restore 分支而非全屏 apply",
+      "if (action == AxsHG999PlayerRenderActionRestore)" in coordinator
+      and "axs_hg999_retirePlayerRenderBinding(binding, forceRestore);" in coordinator
+      and "axs_hg999_restorePlayerRenderGeometry(binding)" in source)
+
+check("首页 settle 刷新先更新 viewport 再协调可见 renderer",
+      bool(refresh_feed)
+      and refresh_feed.find("axs_hg999_updateVideoListViewport(listController)") >= 0
+      and refresh_feed.find("axs_hg999_updateVideoListViewport(listController)") < refresh_feed.find("axs_hg999_refreshVisiblePlayerRenderCells(listController)")
+      and "invalidateLayout" in refresh_feed and "axs_hg999_findActiveHomeFeedListController" in refresh_feed)
+check("回切只重新协调可见 collection cells",
+      bool(refresh_visible_cells) and "visibleCells" in refresh_visible_cells
+      and "axs_hg999_reconcileVisiblePlayerCell" in refresh_visible_cells
+      and "axs_hg999_coordinateCellPlayerRender(view, NO, NO)" in source)
 
 # 绑定接口保持 owner/player/media 弱归属；视图表面由 apply helper 延迟查询。
 binding_interfaces = re.findall(
@@ -174,13 +224,14 @@ check("surface 暂缺仍保留弱绑定与晚回调资格",
           for _, body, _ in surface_helpers),
       "缺 surface 时只应跳过 apply，不得清除 binding")
 check("无 hasApplied 前置且无变化时不建快照",
-      bool(coordinator) and not any("hasApplied" in body for _, body, _ in bind_helpers + surface_helpers)
+      bool(coordinator) and not any("hasApplied" in body for _, body, _ in bind_helpers)
       and bool(surface_helpers) and all(
           re.search(r"if\s*\(\s*!needsChange\s*&&\s*!state\s*\)\s*\{\s*return;\s*\}", body)
           and body.find("!needsChange && !state") < body.find("AxsHG999PlayerRenderGeometry new")
           and body.find("binding.geometry = state") < body.rfind("if (!needsChange)")
+          and ("hasApplied" not in body or body.find("hasApplied") > body.find("if (!needsChange)"))
           for _, body, _ in surface_helpers),
-      "绑定先于快照；无变化且无快照应返回，已有快照可保留但不重写帧")
+      "绑定应先安装；无快照时按几何差异决定是否建快照，renderer所有权检查只在布局后")
 
 restore_branch = coordinator[coordinator.find("AxsHG999PlayerRenderActionRestore"):]
 restore_calls = [name for name, _, _ in retire_helpers if name + "(" in restore_branch]

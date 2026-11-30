@@ -5,7 +5,7 @@
 - **目标应用：** `com.phoenix.video`。上传的声明包来自 Eggplant 7.4.5 / build 7.4.5.33；本轮只读真机探针确认当前安装运行版本为 7.4.7。涉及 TabBar 的运行时 selector 已以当前运行时信息校准，旧版本声明仅作结构参考。
 - **软件包标识：** `com.axs.hg999`。
 - **代码命名空间：** `AxsHG999`。
-- **功能：** 在红果原生设置列表原生第一组首行插入普通 HG999 项，随原生列表滚动；不新增 section、不作悬浮 header、不固定吸顶，其他设置顺序保持不变。进入后有紧凑的两条标准 `UISwitch`：“视频全屏播放”只扩展首页竖屏短视频 viewport / cell / 播放器；“底栏背景透明”只透明化所有页面的 TabBar 背景。两键独立保存，旧合并键只在相应新键缺失时回退。子设置页使用标准 `UITableViewController + UISwitch`，不复用红果私有 setting cell。
+- **功能：** 在红果原生设置列表原生第一组首行插入普通 HG999 项，随原生列表滚动；不新增 section、不作悬浮 header、不固定吸顶，其他设置顺序保持不变。进入后有紧凑的两条标准 `UISwitch`：“视频全屏播放”只扩展首页当前选中的短视频分类中、模型宽高确认的竖屏素材；横屏或尺寸未知的素材保持红果原生分页与画幅，不强行拉伸。“底栏背景透明”只透明化所有页面的 TabBar 背景。两键独立保存，旧合并键只在相应新键缺失时回退。子设置页使用标准 `UITableViewController + UISwitch`，不复用红果私有 setting cell。
 - **注入范围：** `AxsHG999.plist` 仅匹配 `com.phoenix.video`。设置列表由单一 `%hook SSSettingViewController` 扩展；视频底栏外观通过独立 Hook 模块处理。
 
 ## 模块结构
@@ -15,7 +15,7 @@
 - `Hooks/AxsHG999SettingsEntry.xm`：只把入口插到第一组首行，并且按原生分组身份、section 和 row 正常参与排序与滚动；不增加 section、不作为 tableHeader。
 - `Hooks/AxsHG999SettingsPage.xm`：紧凑标准开关页，用两个独立 `UISwitch` 分别绑定全屏和底栏透明设置；不在子页中复用红果私有设置 cell。
 - `Hooks/AxsHG999VideoFullscreen.xm`：只按根 `SSTabBarController` 和其 `customTabBar` 实例身份门控底栏透明；首页视频 Feed 的内容扩高仍由独立布局模块按首页竖屏短视频条件处理。
-- `Hooks/AxsHG999FullscreenLayout.xm`：开启时把首页竖屏短视频列表与 IGList 视频分页扩到宿主全高；播放器画面跟随 cell 延伸到 TabBar 后方；互动控件调用红果原生 `setContentInsetBottom:` 保持在 TabBar 上沿。关闭时按方向恢复记录的原生 viewport 高度，跨到底栏其他标签关闭也会恢复，并重新对齐当前作品。
+- `Hooks/AxsHG999FullscreenLayout.xm`：按 CategoryListContainer 当前选中的首页内层列表定位，不用 DFS 取第一个缓存列表；只依据每条素材模型的 videoWidth/videoHeight 扩展竖屏 section/cell/player，横屏与尺寸未知的素材保留原生项高度和比例。首页短视频 list 的 `viewDidAppear:`（实测的回切入口）在活动分类上触发 viewport 与可见 renderer 协调；互动控件调用红果原生 `setContentInsetBottom:` 保持在 TabBar 上沿。
 - `Sources/AxsHG999FullscreenSetting.m`：按 DYYY 的独立 identifier/偏好键组织方式，把“视频全屏播放”和“底栏背景透明”做成两个独立状态；UI 仍使用红果原生 `switchChangedCallback`，全屏只刷新列表布局，透明只刷新 TabBar 外观。旧合并键仅作为缺失新键时的兼容回退。
 - `Sources/AxsHG999NativeSettings.m`：运行时查找红果私有单元格并创建，不让私有类产生静态链接依赖。
 - `Sources/AxsHG999SettingsEntry.m`：构造 HG999 原生入口行并负责页面跳转。

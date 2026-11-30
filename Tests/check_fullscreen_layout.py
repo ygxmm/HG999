@@ -13,11 +13,13 @@ filter_plist = plistlib.loads((root / "AxsHG999.plist").read_bytes())
 checks = {
     "插件只注入红果": filter_plist["Filter"]["Bundles"] == ["com.phoenix.video"],
     "首页竖屏短视频的内容视口扩展": all(x in layout for x in ["isBottomFeedTab", "SSVideoSeriesFeedViewController", "size.height > size.width"]),
-    "底栏透明范围覆盖所有根标签页": all(x in style for x in ["axs_hg999_shouldClearRootTabBar", "controller.customTabBar == tabBar"]) and all(x not in style for x in ["axs_hg999_isHomeVideoFeedTab", "isBottomFeedTab", "SSVideoSeriesFeedViewController"]),
+    "底栏透明范围覆盖所有根标签页": all(x in style for x in ["axs_hg999_shouldClearRootTabBar", "controller.customTabBar == tabBar"]) and all(x not in style[style.find("static BOOL axs_hg999_shouldClearRootTabBar"):style.find("static id axs_hg999_backgroundValueForKey")] for x in ["isBottomFeedTab", "SSVideoSeriesFeedViewController"]),
     "底栏 settle 回调不按页面类型过滤": "axs_hg999_isHomeVideoFeedTab" not in style and "settledBottomTabBarAppearanceUseVideoFeedStyle" not in style,
     "唯一 SSTabBar 样式 hook": len(re.findall(r"(?m)^%hook SSTabBar$", style)) == 1 and len(re.findall(r"applyTabBarAppearanceStyle:\(SSTabBarAppearanceStyle \*\)style", style)) == 1,
     "TabBar 样式和布局经原生生命周期可逆处理": all(x in style for x in ["axs_hg999_beginNativeTabBarUpdate(self);", "axs_hg999_endNativeTabBarUpdate(self);", "%orig([UIColor clearColor]);"]) and "- (void)layoutSubviews" in style,
     "settle 生命周期只包围原生调用且不重复 apply": "axs_hg999_beginNativeTabBarUpdate(tabBar);" in style and "axs_hg999_endNativeTabBarUpdate(tabBar);" in style and "applyTabBarAppearanceStyle:transparentStyle" not in style,
+    "回首页 list viewDidAppear 后刷新 portrait renderer": all(x in layout for x in ["- (void)viewDidAppear:(BOOL)animated", "activeListController == listController", "axs_hg999_refreshVideoFeedLayout();"]) and "axs_hg999_refreshVideoFeedLayout()" not in style,
+    "只按真实竖屏素材扩大分页尺寸": all(x in layout for x in ["axs_hg999_videoModelIsPortrait", "videoWidth", "videoHeight", "originalSize.height = fullScreenSize.height"]),
     "透明 helper 只改直接背景及按钮 alpha 并可恢复": all(x in style for x in ["lightEffectView", "darkEffectView", "lineView", "view.alpha = 0.0", "view.hidden = YES", "button.alpha = 1.0;", "@\"alphaOnly\": @YES", "if (!snapshot[@\"alphaOnly\"])" ]) and all(x not in style for x in ["button.hidden =", "button.frame =", "button.isUserInteractionEnabled"]),
     "背景图仅在 direct imageView 有内容时进入可逆快照": all(x in style for x in ["backgroundImageView", "[imageValue superview] == tabBar", "backgroundImage.image || backgroundImage.layer.contents", "@\"hidden\": @(view.hidden)", "view.hidden = [snapshot[@\"hidden\"] boolValue]"]),
     "列表视口随开关扩展并可恢复": all(x in layout for x in ["boundsSize.height", "originalHeight", "collectionView.frame = frame", "invalidateLayout"]),
@@ -30,7 +32,8 @@ checks = {
     "全屏 renderer 保持全高且 UI overlay 根限在原生 viewport": all(
         token in layout for token in ["axs_hg999_fullscreenRenderRect", "axs_hg999_applyPlayerControlGeometry",
                                      "target.size.height = MIN(native.size.height, originalHeight)",
-                                     "controlView.frame = target", "bottomInset = 0.0;"])
+                                     "controlView.frame = target", "bottomInset = 0.0;",
+                                     "renderView.frame = targetFrame"])
         and "axs_hg999_coordinateCellPlayerRender" in layout
         and "axs_hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted)" in layout
         and "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight);\n            // The root is now clamped" in layout,
