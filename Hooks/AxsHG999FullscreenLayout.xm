@@ -855,9 +855,7 @@ static void axs_hg999_applyBoundPlayerRenderGeometry(
     CGRect currentRenderFrame = renderView.frame;
     BOOL rendererFrameOwned =
         CGRectEqualToRect(currentRenderFrame, state.baseline.renderFrame) ||
-        CGRectEqualToRect(currentRenderFrame, state.applied.renderFrame) ||
-        (playerLayoutCompleted && !state.hasApplied &&
-         CGRectEqualToRect(currentRenderFrame, targetFrame));
+        CGRectEqualToRect(currentRenderFrame, state.applied.renderFrame);
     if (rendererFrameOwned &&
         !CGRectEqualToRect(currentRenderFrame, targetFrame) &&
         axs_hg999_playerRenderBindingMatches(binding) &&
@@ -1224,8 +1222,8 @@ static void axs_hg999_restorePlayerControlInset(UIView *controlView) {
         : nil;
     UIViewController *feedController = axs_hg999_homePortraitFeedController();
     SEL modelSelector = NSSelectorFromString(@"model");
-    id dataModel = [self respondsToSelector:modelSelector]
-        ? ((id (*)(id, SEL))objc_msgSend)(self, modelSelector) : nil;
+    id dataModel = [(id)self respondsToSelector:modelSelector]
+        ? ((id (*)(id, SEL))objc_msgSend)((id)self, modelSelector) : nil;
     if (!listController || !feedController ||
         axs_hg999_findActiveHomeFeedListController(feedController, 0) != listController ||
         !axs_hg999_videoModelIsPortrait(dataModel) ||
