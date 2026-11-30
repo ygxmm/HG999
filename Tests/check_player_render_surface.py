@@ -27,10 +27,15 @@ def ordered(source, *patterns):
 
 
 player_hook = layout.partition("%hook FQVShortVideoPlayerCellView\n")[2].partition("%end")[0]
-apply = body("static void axs_hg999_applyPlayerRenderGeometry(")
+apply = body("static void axs_hg999_applyBoundPlayerRenderGeometry(")
 restore = body("static void axs_hg999_restorePlayerRenderGeometry(")
 recycle = body("- (void)resetToRecycle", player_hook)
 cell_layout = body("- (void)layoutSubviews", player_hook)
+native_player_hook = layout.partition("%hook FQVPlayer\n")[2].partition("%end")[0]
+native_layout = body("- (void)layoutSubviews", native_player_hook)
+coordinate = body("static void axs_hg999_coordinateCellPlayerRender(")
+binding_helper = body("static AxsHG999PlayerRenderBinding *axs_hg999_bindPlayerRender(")
+surface_match = body("static BOOL axs_hg999_playerRenderSurfaceMatches(")
 apply_control = body("static void axs_hg999_applyPlayerControlGeometry(")
 restore_control = body("static void axs_hg999_restoreCellControlGeometry(")
 render_policy = body("static CGRect axs_hg999_fullscreenRenderRect(")
@@ -40,40 +45,58 @@ policy = body("static CGRect axs_hg999_originalPlayerRect(")
 
 # ObjC 接线只能静态核对；随后用主机 C 编译器执行生产源码中的几何归属规则。
 checks = {
-    "完全匹配时不登记恢复状态":
-        "if (!needsChange)" in apply
-        and "return;" in apply.partition("if (!needsChange)")[2].partition("if (state)")[0]
-        and apply.find("if (!needsChange)") < apply.find("state = [AxsHG999PlayerRenderGeometry new]")
-        and apply.find("if (!needsChange)") < apply.find("objc_setAssociatedObject(cellView"),
-    "先读取六项原生几何再调整外层": ordered(apply, "AxsHG999PlayerRects current", "state.baseline =", "mediaContainer.frame = cellView.bounds"),
+    "原生播放器完成 layout 后与 cell 共用协调入口":
+        ordered(native_layout, "%orig", "axs_hg999_playerRenderBinding(", "axs_hg999_coordinateCellPlayerRender(owner, NO, YES)")
+        and ordered(cell_layout, "%orig", "axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)"),
+    "先安装弱 owner/player 绑定，再查询可能尚未挂载的渲染表面":
+        ordered(coordinate, "axs_hg999_bindPlayerRender(cellView, mediaContainer, playerView)",
+                "axs_hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted)")
+        and ordered(apply, "@selector(playerViewContainerView)", "@selector(playerView)"),
+    "完全匹配时不创建可选几何快照但保留弱归属":
+        ordered(apply, "if (!needsChange && !state)", "state = [AxsHG999PlayerRenderGeometry new]",
+                "if (!needsChange)", "mediaContainer.frame = cellView.bounds")
+        and "objc_setAssociatedObject(cellView, &axs_hg999_playerRenderBindingKey" in binding_helper,
+    "先读取六项原生几何再调整外层": ordered(apply, "AxsHG999PlayerRects current", "state.baseline = current", "mediaContainer.frame = cellView.bounds"),
     "先同步缓存，再让实际视频容器与渲染视图布局": ordered(
         apply, "axs_hg999_writePlayerCaches(", "@selector(updatePlayerLayout)",
-        "containerView.frame = target", "[containerView layoutIfNeeded]", "[renderView layoutIfNeeded]"),
-    "快照绑定旧 cell 和播放器，并以弱引用区分容器和渲染视图": all(
+        "containerView.frame = targetFrame", "[containerView layoutIfNeeded]", "[renderView layoutIfNeeded]"),
+    "post-layout协调不重复触发原生播放器更新": ordered(
+        apply, "if (!playerLayoutCompleted)", "@selector(updatePlayerLayout)",
+        "containerView.frame = targetFrame"),
+    "弱绑定区分owner/player，几何快照弱持有surface且双向关联": all(
         token in layout for token in ["weak) UIView *owner", "weak) UIView *player",
-                                      "weak) UIView *containerView", "weak) UIView *renderView"])
-        and all(f"objc_setAssociatedObject({obj}, &axs_hg999_playerRenderGeometryKey" in apply
+                                      "weak) UIView *mediaContainer", "weak) UIView *containerView", "weak) UIView *renderView"])
+        and all(f"objc_setAssociatedObject({obj}, &axs_hg999_playerRenderBindingKey" in binding_helper
                 for obj in ("cellView", "playerView")),
-    "子视图不存在仍先解除旧绑定并独立处理缓存": ordered(
-        restore, "axs_hg999_clearPlayerRenderGeometry(state)", "axs_hg999_playerCacheSelectorsAvailable(playerView)",
-        "axs_hg999_writePlayerCaches("),
-    "视图写回要求相同绑定，换绑不写入新容器或新渲染视图": all(
-        token in restore for token in ["containerView == state.containerView", "renderView == state.renderView",
-                                       "axs_hg999_originalPlayerRect("])
-        and "state.player != playerView" in apply,
-    "回收在原生拆卸之前清除媒体和控件快照": ordered(
-        recycle, "axs_hg999_restoreCellRenderGeometry(cellView)",
-        "axs_hg999_restoreCellControlGeometry(cellView)", "%orig"),
+    "surface脱离时仅恢复仍关联player的私有缓存，旧owner frame按身份跳过": ordered(
+        restore, "binding.geometry = nil", "axs_hg999_playerRenderBinding(playerView) != binding",
+        "axs_hg999_playerCacheSelectorsAvailable(playerView)", "axs_hg999_writePlayerCaches(",
+        "axs_hg999_playerRenderBinding(owner) != binding", "axs_hg999_restorePlayerRenderFrame(binding.mediaContainer")
+        and "axs_hg999_playerRenderSurfaceMatches(state, containerView, renderView)" in restore,
+    "退役时在清双向owner/player关联前恢复其仍拥有的缓存": ordered(
+        body("static void axs_hg999_retirePlayerRenderBinding(",layout),
+        "if (ownsPlayer)", "axs_hg999_restorePlayerRenderGeometry(binding)",
+        "if (!keepRecyclingBinding)", "axs_hg999_clearPlayerRenderBinding(binding)"),
+    "恢复核对当前owner与surface身份及父视图，避免旧快照跨绑定":
+        "axs_hg999_playerRenderBindingMatches(binding)" in restore
+        and "axs_hg999_playerRenderSurfaceMatches(state, containerView, renderView)" in restore
+        and "containerView.superview == state.containerSuperview" in surface_match
+        and "renderView.superview == state.renderSuperview" in surface_match
+        and "axs_hg999_originalPlayerRect(" in restore,
+    "回收统一协调恢复、原生拆卸期间阻断并最终清旧关联": ordered(
+        recycle, "axs_hg999_coordinateCellPlayerRender(cellView, YES, NO)",
+        "axs_hg999_restoreCellControlGeometry(cellView)", "%orig",
+        "axs_hg999_clearPlayerRenderBinding(recyclingBinding)"),
     "非目标 cell 或关闭时先释放控件快照再交给原生布局": ordered(
         cell_layout, "%orig", "[cellView isDescendantOfView:listController.view]", "if (!enabled)",
         "axs_hg999_restoreCellControlGeometry(cellView)"),
-    "媒体完整覆盖 cell 且实际控制根限在原生 viewport 高度": ordered(
-        cell_layout, "%orig", "axs_hg999_fullscreenRenderRect(cellView.bounds)",
-        "axs_hg999_applyPlayerRenderGeometry(", "@selector(vPlayerControlView)",
-        "originalHeight = [heightMap[key] doubleValue];",
-        "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight)")
+    "媒体完整覆盖cell且实际控制根限在原生viewport高度": ordered(
+        cell_layout, "%orig", "axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)",
+        "@selector(vPlayerControlView)", "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight)")
         and all(token in render_policy for token in ["cellBounds.size.width", "cellBounds.size.height"])
-        and "target.renderFrame = targetFrame;" in apply,
+        and "target.renderFrame = targetFrame;" in apply
+        and "containerView.frame = targetFrame;" in apply
+        and "[renderView layoutIfNeeded]" in apply,
     "控件根只限高并在布局后清除旧 90pt inset": ordered(
         apply_control, "axs_hg999_playerControlRect(baseline, originalHeight)",
         "target.origin = current.origin", "target.size.width = current.size.width",

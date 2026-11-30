@@ -7,7 +7,8 @@ static char axs_hg999_nativeViewportHeightsKey;
 static char axs_hg999_nativeViewportGapKey;
 static char axs_hg999_lastControlInsetKey;
 static char axs_hg999_playerControlGeometryKey;
-static char axs_hg999_playerRenderGeometryKey;
+static char axs_hg999_playerRenderBindingKey;
+static char axs_hg999_playerRenderGuardKey;
 
 // 获取红果当前根标签栏控制器。
 static SSTabBarController *axs_hg999_layoutRootTabBarController(void) {
@@ -311,19 +312,44 @@ typedef struct {
     CGRect playerViewFrame;
 } AxsHG999PlayerRects;
 
-// Snapshot is shared through weak associations with cell/player. It never retains views.
+typedef enum AxsHG999PlayerRenderAction {
+    AxsHG999PlayerRenderActionIgnore = 0,
+    AxsHG999PlayerRenderActionRestore = 1,
+    AxsHG999PlayerRenderActionApply = 2,
+} AxsHG999PlayerRenderAction;
+
+static AxsHG999PlayerRenderAction axs_hg999_playerRenderAction(BOOL active, BOOL bound,
+                                                               BOOL applying, BOOL recycling) {
+    if (applying || recycling) {
+        return AxsHG999PlayerRenderActionIgnore;
+    }
+    return active && bound ? AxsHG999PlayerRenderActionApply : AxsHG999PlayerRenderActionRestore;
+}
+
+// 弱归属与可选几何快照分开：未挂载 surface 或尺寸已齐时也要接收播放器回调。
 @interface AxsHG999PlayerRenderGeometry : NSObject
-@property (nonatomic, weak) UIView *owner;
-@property (nonatomic, weak) UIView *player;
-@property (nonatomic, weak) UIView *mediaContainer;
 @property (nonatomic, weak) UIView *containerView;
+@property (nonatomic, weak) UIView *containerSuperview;
 @property (nonatomic, weak) UIView *renderView;
+@property (nonatomic, weak) UIView *renderSuperview;
 @property (nonatomic, assign) AxsHG999PlayerRects baseline;
 @property (nonatomic, assign) AxsHG999PlayerRects applied;
-@property (nonatomic, assign) BOOL hasApplied;
 @end
 
 @implementation AxsHG999PlayerRenderGeometry
+@end
+
+@interface AxsHG999PlayerRenderBinding : NSObject
+@property (nonatomic, weak) UIView *owner;
+@property (nonatomic, weak) UIView *player;
+@property (nonatomic, weak) UIView *mediaContainer;
+@property (nonatomic, weak) UIView *mediaSuperview;
+@property (nonatomic, strong) AxsHG999PlayerRenderGeometry *geometry;
+@property (nonatomic, assign) BOOL applying;
+@property (nonatomic, assign) BOOL recycling;
+@end
+
+@implementation AxsHG999PlayerRenderBinding
 @end
 
 static CGRect axs_hg999_originalPlayerRect(CGRect native,
@@ -384,177 +410,215 @@ static void axs_hg999_writePlayerCaches(id player, AxsHG999PlayerRects rects) {
     }
 }
 
-static AxsHG999PlayerRenderGeometry *axs_hg999_cellRenderGeometry(UIView *cellView) {
-    id value = objc_getAssociatedObject(cellView, &axs_hg999_playerRenderGeometryKey);
-    return [value isKindOfClass:[AxsHG999PlayerRenderGeometry class]]
-        ? (AxsHG999PlayerRenderGeometry *)value : nil;
+static CGRect axs_hg999_fullscreenRenderRect(CGRect cellBounds) {
+    return CGRectMake(0.0, 0.0, cellBounds.size.width, cellBounds.size.height);
 }
 
-static AxsHG999PlayerRenderGeometry *axs_hg999_playerRenderGeometry(id player) {
-    id value = objc_getAssociatedObject(player, &axs_hg999_playerRenderGeometryKey);
-    return [value isKindOfClass:[AxsHG999PlayerRenderGeometry class]]
-        ? (AxsHG999PlayerRenderGeometry *)value : nil;
+static UIView *axs_hg999_renderViewForSelector(UIView *view, SEL selector) {
+    return [view respondsToSelector:selector]
+        ? ((id (*)(id, SEL))objc_msgSend)(view, selector) : nil;
 }
 
-static void axs_hg999_clearPlayerRenderGeometry(AxsHG999PlayerRenderGeometry *state) {
-    UIView *owner = state.owner;
-    UIView *player = state.player;
-    if (owner && objc_getAssociatedObject(owner, &axs_hg999_playerRenderGeometryKey) == state) {
-        objc_setAssociatedObject(owner, &axs_hg999_playerRenderGeometryKey, nil,
+static BOOL axs_hg999_playerBelongsToCell(UIView *cellView, UIView *mediaContainer,
+                                         UIView *playerView) {
+    return cellView && mediaContainer.superview && playerView &&
+        playerView.superview == mediaContainer && [mediaContainer isDescendantOfView:cellView];
+}
+
+static AxsHG999PlayerRenderBinding *axs_hg999_playerRenderBinding(UIView *view) {
+    return view ? objc_getAssociatedObject(view, &axs_hg999_playerRenderBindingKey) : nil;
+}
+
+static AxsHG999PlayerRenderBinding *axs_hg999_playerRenderGuard(UIView *view) {
+    return view ? objc_getAssociatedObject(view, &axs_hg999_playerRenderGuardKey) : nil;
+}
+
+static BOOL axs_hg999_playerRenderBindingMatches(AxsHG999PlayerRenderBinding *binding) {
+    UIView *owner = binding.owner;
+    UIView *playerView = binding.player;
+    UIView *mediaContainer = binding.mediaContainer;
+    return axs_hg999_playerBelongsToCell(owner, mediaContainer, playerView) &&
+        mediaContainer.superview == binding.mediaSuperview &&
+        axs_hg999_renderViewForSelector(owner, @selector(vPlayer)) == playerView &&
+        axs_hg999_renderViewForSelector(owner, @selector(playerSuperView)) == mediaContainer;
+}
+
+static BOOL axs_hg999_playerRenderBindingIsAttached(AxsHG999PlayerRenderBinding *binding) {
+    return binding && !binding.recycling &&
+        axs_hg999_playerRenderBinding(binding.owner) == binding &&
+        axs_hg999_playerRenderBinding(binding.player) == binding &&
+        axs_hg999_playerRenderBindingMatches(binding);
+}
+
+static AxsHG999PlayerRenderBinding *axs_hg999_bindPlayerRender(
+    UIView *cellView, UIView *mediaContainer, UIView *playerView) {
+    AxsHG999PlayerRenderBinding *binding = [AxsHG999PlayerRenderBinding new];
+    binding.owner = cellView;
+    binding.player = playerView;
+    binding.mediaContainer = mediaContainer;
+    binding.mediaSuperview = mediaContainer.superview;
+    objc_setAssociatedObject(cellView, &axs_hg999_playerRenderBindingKey, binding,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(playerView, &axs_hg999_playerRenderBindingKey, binding,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return binding;
+}
+
+static void axs_hg999_clearPlayerRenderBinding(AxsHG999PlayerRenderBinding *binding) {
+    UIView *owner = binding.owner;
+    UIView *playerView = binding.player;
+    if (owner && axs_hg999_playerRenderBinding(owner) == binding) {
+        objc_setAssociatedObject(owner, &axs_hg999_playerRenderBindingKey, nil,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (player && objc_getAssociatedObject(player, &axs_hg999_playerRenderGeometryKey) == state) {
-        objc_setAssociatedObject(player, &axs_hg999_playerRenderGeometryKey, nil,
+    if (playerView && axs_hg999_playerRenderBinding(playerView) == binding) {
+        objc_setAssociatedObject(playerView, &axs_hg999_playerRenderBindingKey, nil,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 
-static void axs_hg999_restorePlayerRenderGeometry(
-    AxsHG999PlayerRenderGeometry *state) {
-    if (!state) {
+static BOOL axs_hg999_playerRenderSurfaceMatches(AxsHG999PlayerRenderGeometry *state,
+                                                UIView *containerView, UIView *renderView) {
+    return containerView && renderView &&
+        containerView == state.containerView && renderView == state.renderView &&
+        containerView.superview == state.containerSuperview &&
+        renderView.superview == state.renderSuperview;
+}
+
+static void axs_hg999_restorePlayerRenderFrame(UIView *view, CGRect baseline, CGRect applied) {
+    CGRect current = view.frame;
+    CGRect restored = axs_hg999_originalPlayerRect(baseline, applied, current);
+    if (!CGRectEqualToRect(restored, current)) {
+        view.frame = restored;
+        [view setNeedsLayout];
+    }
+}
+
+static void axs_hg999_restorePlayerRenderGeometry(AxsHG999PlayerRenderBinding *binding) {
+    AxsHG999PlayerRenderGeometry *state = binding.geometry;
+    binding.geometry = nil;
+    UIView *owner = binding.owner;
+    UIView *playerView = binding.player;
+    if (!state || !playerView || axs_hg999_playerRenderBinding(playerView) != binding) {
         return;
     }
-    // Drop both owner links first, but retain this local state while restoring.
-    // The cache restore is independent of view availability after renderer teardown.
-    axs_hg999_clearPlayerRenderGeometry(state);
-    UIView *playerView = state.player;
-    AxsHG999PlayerRects current = {};
-    BOOL haveCaches = axs_hg999_playerCacheSelectorsAvailable(playerView);
-    if (haveCaches) {
-        current.playerCache =
-            ((CGRect (*)(id, SEL))objc_msgSend)(playerView, @selector(playerViewFrame));
-        current.containerCache =
-            ((CGRect (*)(id, SEL))objc_msgSend)(playerView, @selector(containerViewFrame));
+
+    // player仍持有本binding时，先独立恢复仍等于插件写值的缓存；
+    // owner已释放或media parent变化时，跳过不再归属旧cell的UIView frame。
+    if (axs_hg999_playerCacheSelectorsAvailable(playerView)) {
         AxsHG999PlayerRects restored = state.baseline;
+        CGRect playerCache =
+            ((CGRect (*)(id, SEL))objc_msgSend)(playerView, @selector(playerViewFrame));
+        CGRect containerCache =
+            ((CGRect (*)(id, SEL))objc_msgSend)(playerView, @selector(containerViewFrame));
         restored.playerCache = axs_hg999_originalPlayerRect(
-            state.baseline.playerCache, state.applied.playerCache, current.playerCache);
+            state.baseline.playerCache, state.applied.playerCache, playerCache);
         restored.containerCache = axs_hg999_originalPlayerRect(
-            state.baseline.containerCache, state.applied.containerCache,
-            current.containerCache);
-        if (!CGRectEqualToRect(restored.playerCache, current.playerCache) ||
-            !CGRectEqualToRect(restored.containerCache, current.containerCache)) {
-            axs_hg999_writePlayerCaches(playerView, restored);
-        }
+            state.baseline.containerCache, state.applied.containerCache, containerCache);
+        axs_hg999_writePlayerCaches(playerView, restored);
     }
+    if (!owner || axs_hg999_playerRenderBinding(owner) != binding ||
+        !axs_hg999_playerRenderBindingMatches(binding)) {
+        return;
+    }
+    axs_hg999_restorePlayerRenderFrame(binding.mediaContainer, state.baseline.mediaContainerFrame,
+                                     state.applied.mediaContainerFrame);
+    if (!axs_hg999_playerRenderBindingMatches(binding)) {
+        return;
+    }
+    axs_hg999_restorePlayerRenderFrame(playerView, state.baseline.playerViewFrame,
+                                     state.applied.playerViewFrame);
 
-    UIView *containerView = state.containerView;
-    UIView *renderView = state.renderView;
-    BOOL sameBinding = NO;
-    if (playerView && [playerView respondsToSelector:@selector(playerViewContainerView)] &&
-        [playerView respondsToSelector:@selector(playerView)]) {
-        UIView *currentContainerView = ((id (*)(id, SEL))objc_msgSend)(
-            playerView, @selector(playerViewContainerView));
-        UIView *currentRenderView = ((id (*)(id, SEL))objc_msgSend)(
-            playerView, @selector(playerView));
-        sameBinding = containerView == state.containerView &&
-                      renderView == state.renderView &&
-                      currentContainerView == containerView &&
-                      currentRenderView == renderView;
+    // 原生负责下一轮布局，不在恢复时强制布局一个可能已换绑的子树。
+    if (!axs_hg999_playerRenderBindingMatches(binding)) {
+        return;
     }
-    if (state.hasApplied && sameBinding && containerView && renderView) {
-        BOOL cachesStillOurs = haveCaches &&
-            CGRectEqualToRect(current.playerCache, state.applied.playerCache) &&
-            CGRectEqualToRect(current.containerCache, state.applied.containerCache);
-        if (cachesStillOurs &&
-            [playerView respondsToSelector:@selector(updatePlayerLayout)]) {
-            ((void (*)(id, SEL))objc_msgSend)(playerView,
-                                              @selector(updatePlayerLayout));
-        }
-        CGRect restoreContainer = axs_hg999_originalPlayerRect(
-            state.baseline.containerFrame, state.applied.containerFrame,
-            containerView.frame);
-        CGRect restoreRender = axs_hg999_originalPlayerRect(
-            state.baseline.renderFrame, state.applied.renderFrame, renderView.frame);
-        if (!CGRectEqualToRect(restoreContainer, containerView.frame)) {
-            containerView.frame = restoreContainer;
-            [containerView setNeedsLayout];
-            [containerView layoutIfNeeded];
-        }
-        if (!CGRectEqualToRect(restoreRender, renderView.frame)) {
-            renderView.frame = restoreRender;
-            [renderView setNeedsLayout];
-            [renderView layoutIfNeeded];
-        }
-    }
-
-    UIView *mediaContainer = state.mediaContainer;
-    if (state.hasApplied && mediaContainer) {
-        CGRect restoreMedia = axs_hg999_originalPlayerRect(
-            state.baseline.mediaContainerFrame, state.applied.mediaContainerFrame,
-            mediaContainer.frame);
-        if (!CGRectEqualToRect(restoreMedia, mediaContainer.frame)) {
-            mediaContainer.frame = restoreMedia;
-            [mediaContainer setNeedsLayout];
-            [mediaContainer layoutIfNeeded];
-        }
-    }
-    if (state.hasApplied && playerView) {
-        CGRect restorePlayer = axs_hg999_originalPlayerRect(
-            state.baseline.playerViewFrame, state.applied.playerViewFrame,
-            playerView.frame);
-        if (!CGRectEqualToRect(restorePlayer, playerView.frame)) {
-            playerView.frame = restorePlayer;
-            [playerView setNeedsLayout];
-            [playerView layoutIfNeeded];
+    UIView *containerView = axs_hg999_renderViewForSelector(playerView, @selector(playerViewContainerView));
+    UIView *renderView = axs_hg999_renderViewForSelector(playerView, @selector(playerView));
+    if (axs_hg999_playerRenderSurfaceMatches(state, containerView, renderView)) {
+        axs_hg999_restorePlayerRenderFrame(containerView, state.baseline.containerFrame,
+                                         state.applied.containerFrame);
+        if (axs_hg999_playerRenderBindingMatches(binding) &&
+            axs_hg999_playerRenderSurfaceMatches(state, containerView, renderView) &&
+            axs_hg999_renderViewForSelector(playerView, @selector(playerView)) == renderView) {
+            axs_hg999_restorePlayerRenderFrame(renderView, state.baseline.renderFrame,
+                                             state.applied.renderFrame);
         }
     }
 }
 
-static void axs_hg999_restoreCellRenderGeometry(UIView *cellView) {
-    AxsHG999PlayerRenderGeometry *state = axs_hg999_cellRenderGeometry(cellView);
-    if (!state) {
+// 先解除双向归属，再尝试恢复；临时闸挡住恢复过程中旧 cell 或播放器引发的布局。
+static void axs_hg999_retirePlayerRenderBinding(AxsHG999PlayerRenderBinding *binding,
+                                                 BOOL keepRecyclingBinding) {
+    if (!binding) {
         return;
     }
-    // The cache pair is restored independently of surface lookup: a torn-down render
-    // subtree must not strand plugin-written CGRect caches or its associated snapshot.
-    axs_hg999_restorePlayerRenderGeometry(state);
+    UIView *owner = binding.owner;
+    UIView *playerView = binding.player;
+    BOOL ownsCell = owner && axs_hg999_playerRenderBinding(owner) == binding;
+    BOOL ownsPlayer = playerView && axs_hg999_playerRenderBinding(playerView) == binding;
+    binding.applying = YES;
+    if (ownsCell) {
+        objc_setAssociatedObject(owner, &axs_hg999_playerRenderGuardKey, binding,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (ownsPlayer) {
+        objc_setAssociatedObject(playerView, &axs_hg999_playerRenderGuardKey, binding,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    @try {
+        // 在撤销双向关联前恢复，恢复函数据此确认快照仍由原cell/player持有；
+        // 若parent已改变，它仍能恢复自己写入的cache，但不会回放旧子树frame。
+        if (ownsPlayer) {
+            axs_hg999_restorePlayerRenderGeometry(binding);
+        }
+        if (!keepRecyclingBinding) {
+            axs_hg999_clearPlayerRenderBinding(binding);
+        }
+        if (keepRecyclingBinding) {
+            binding.recycling = YES;
+        }
+    } @finally {
+        binding.geometry = nil;
+        if (!keepRecyclingBinding) {
+            axs_hg999_clearPlayerRenderBinding(binding);
+        }
+        if (ownsCell) {
+            objc_setAssociatedObject(owner, &axs_hg999_playerRenderGuardKey, nil,
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (ownsPlayer) {
+            objc_setAssociatedObject(playerView, &axs_hg999_playerRenderGuardKey, nil,
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        binding.applying = NO;
+    }
 }
 
-static void axs_hg999_applyPlayerRenderGeometry(UIView *cellView,
-                                                 UIView *mediaContainer,
-                                                 UIView *playerView,
-                                                 CGRect targetFrame) {
-    UIView *containerView = nil;
-    UIView *renderView = nil;
-    AxsHG999PlayerRenderGeometry *state = axs_hg999_cellRenderGeometry(cellView);
-    AxsHG999PlayerRenderGeometry *playerState = axs_hg999_playerRenderGeometry(playerView);
-    if (state && (state.owner != cellView || state.player != playerView ||
-                  state.mediaContainer != mediaContainer)) {
-        axs_hg999_restorePlayerRenderGeometry(state);
-        state = nil;
-        playerState = nil;
-    }
-    if (playerState && playerState != state) {
-        axs_hg999_restorePlayerRenderGeometry(playerState);
-        state = nil;
-    }
-    if (!axs_hg999_playerRenderSelectorsAvailable(playerView) || !mediaContainer) {
-        if (state) {
-            axs_hg999_restorePlayerRenderGeometry(state);
-        }
+static void axs_hg999_applyBoundPlayerRenderGeometry(
+    AxsHG999PlayerRenderBinding *binding, BOOL playerLayoutCompleted) {
+    UIView *cellView = binding.owner;
+    UIView *mediaContainer = binding.mediaContainer;
+    UIView *playerView = binding.player;
+    if (!axs_hg999_playerRenderBindingMatches(binding) ||
+        !axs_hg999_playerRenderSelectorsAvailable(playerView)) {
         return;
     }
-    containerView = ((id (*)(id, SEL))objc_msgSend)(
+
+    // owner/player 弱绑定已安装；surface 可能尚未出现，不能在这里丢掉晚布局通知。
+    UIView *containerView = axs_hg999_renderViewForSelector(
         playerView, @selector(playerViewContainerView));
-    renderView = ((id (*)(id, SEL))objc_msgSend)(playerView, @selector(playerView));
+    UIView *renderView = axs_hg999_renderViewForSelector(playerView, @selector(playerView));
     if (!containerView || !renderView) {
-        if (state) {
-            axs_hg999_restorePlayerRenderGeometry(state);
-        }
         return;
     }
-    if (state && (state.containerView != containerView ||
-                  state.renderView != renderView)) {
-        axs_hg999_restorePlayerRenderGeometry(state);
-        state = nil;
-        playerState = nil;
-    }
-
     AxsHG999PlayerRects current = {};
     if (!axs_hg999_readPlayerRects(playerView, mediaContainer, containerView,
                                    renderView, &current)) {
         return;
     }
+
+    CGRect targetFrame = axs_hg999_fullscreenRenderRect(cellView.bounds);
     AxsHG999PlayerRects target = {};
     target.playerCache = targetFrame;
     target.containerCache = targetFrame;
@@ -569,62 +633,195 @@ static void axs_hg999_applyPlayerRenderGeometry(UIView *cellView,
         !CGRectEqualToRect(current.renderFrame, target.renderFrame) ||
         !CGRectEqualToRect(current.mediaContainerFrame, target.mediaContainerFrame) ||
         !CGRectEqualToRect(current.playerViewFrame, target.playerViewFrame);
-    if (!needsChange) {
+    AxsHG999PlayerRenderGeometry *state = binding.geometry;
+    if (!needsChange && !state) {
         return;
     }
 
-    if (state) {
+    if (!state) {
+        state = [AxsHG999PlayerRenderGeometry new];
+        state.baseline = current;
+    } else {
+        // 每轮先吸收原生晚写；之后只恢复插件确实改写且仍由插件拥有的矩形。
         state.baseline.playerCache = axs_hg999_originalPlayerRect(
             state.baseline.playerCache, state.applied.playerCache, current.playerCache);
         state.baseline.containerCache = axs_hg999_originalPlayerRect(
-            state.baseline.containerCache, state.applied.containerCache,
-            current.containerCache);
-        state.baseline.containerFrame = axs_hg999_originalPlayerRect(
-            state.baseline.containerFrame, state.applied.containerFrame,
-            current.containerFrame);
-        state.baseline.renderFrame = axs_hg999_originalPlayerRect(
-            state.baseline.renderFrame, state.applied.renderFrame, current.renderFrame);
+            state.baseline.containerCache, state.applied.containerCache, current.containerCache);
         state.baseline.mediaContainerFrame = axs_hg999_originalPlayerRect(
             state.baseline.mediaContainerFrame, state.applied.mediaContainerFrame,
             current.mediaContainerFrame);
         state.baseline.playerViewFrame = axs_hg999_originalPlayerRect(
-            state.baseline.playerViewFrame, state.applied.playerViewFrame,
-            current.playerViewFrame);
-    } else {
-        state = [AxsHG999PlayerRenderGeometry new];
-        state.owner = cellView;
-        state.player = playerView;
-        state.mediaContainer = mediaContainer;
-        state.containerView = containerView;
-        state.renderView = renderView;
-        state.baseline = current;
+            state.baseline.playerViewFrame, state.applied.playerViewFrame, current.playerViewFrame);
+        if (containerView != state.containerView ||
+            containerView.superview != state.containerSuperview) {
+            state.baseline.containerFrame = current.containerFrame;
+        } else {
+            state.baseline.containerFrame = axs_hg999_originalPlayerRect(
+                state.baseline.containerFrame, state.applied.containerFrame, current.containerFrame);
+        }
+        if (renderView != state.renderView || renderView.superview != state.renderSuperview) {
+            state.baseline.renderFrame = current.renderFrame;
+        } else {
+            state.baseline.renderFrame = axs_hg999_originalPlayerRect(
+                state.baseline.renderFrame, state.applied.renderFrame, current.renderFrame);
+        }
+    }
+    state.containerView = containerView;
+    state.containerSuperview = containerView.superview;
+    state.renderView = renderView;
+    state.renderSuperview = renderView.superview;
+    binding.geometry = state;
+
+    if (!needsChange) {
+        return;
     }
 
-    // Snapshot all pre-change geometry before enlarging the outer wrapper.
+    // 先发布弱闸，避免 setter、updatePlayerLayout 或 UIKit 回调重入时创建第二份快照。
     mediaContainer.frame = cellView.bounds;
     playerView.frame = mediaContainer.bounds;
     axs_hg999_writePlayerCaches(playerView, target);
-    ((void (*)(id, SEL))objc_msgSend)(playerView, @selector(updatePlayerLayout));
+    // cell事件需要先通知原生FQVPlayer；post-layout事件已执行过%orig，
+    // 此时再调用会重复进入同一原生布局链，且其后帧写入更难形成闭合顺序。
+    if (!playerLayoutCompleted) {
+        ((void (*)(id, SEL))objc_msgSend)(playerView, @selector(updatePlayerLayout));
+    }
+    if (!axs_hg999_playerRenderBindingMatches(binding) ||
+        axs_hg999_renderViewForSelector(playerView, @selector(playerViewContainerView)) != containerView ||
+        axs_hg999_renderViewForSelector(playerView, @selector(playerView)) != renderView) {
+        return;
+    }
     containerView.frame = targetFrame;
     [containerView setNeedsLayout];
     [containerView layoutIfNeeded];
-    [renderView setNeedsLayout];
-    [renderView layoutIfNeeded];
+    if (axs_hg999_playerRenderBindingMatches(binding) &&
+        axs_hg999_renderViewForSelector(playerView, @selector(playerView)) == renderView) {
+        [renderView setNeedsLayout];
+        [renderView layoutIfNeeded];
+    }
 
-    AxsHG999PlayerRects applied = state.applied;
-    axs_hg999_readPlayerRects(playerView, mediaContainer, containerView,
-                              renderView, &applied);
-    state.applied = applied;
-    state.hasApplied = YES;
-    objc_setAssociatedObject(cellView, &axs_hg999_playerRenderGeometryKey, state,
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(playerView, &axs_hg999_playerRenderGeometryKey, state,
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    AxsHG999PlayerRects applied = {};
+    if (axs_hg999_playerRenderBindingMatches(binding) &&
+        axs_hg999_renderViewForSelector(playerView, @selector(playerViewContainerView)) == containerView &&
+        axs_hg999_renderViewForSelector(playerView, @selector(playerView)) == renderView &&
+        axs_hg999_readPlayerRects(playerView, mediaContainer, containerView, renderView, &applied)) {
+        state.applied = applied;
+    }
 }
 
-static CGRect axs_hg999_fullscreenRenderRect(CGRect cellBounds) {
-    return CGRectMake(0.0, 0.0, cellBounds.size.width, cellBounds.size.height);
+static BOOL axs_hg999_isActiveHomeFeedCell(UIView *cellView) {
+    SSTabBarController *rootController = axs_hg999_layoutRootTabBarController();
+    UIViewController *feedController = rootController
+        ? axs_hg999_findVideoFeedController(rootController, 0) : nil;
+    UIViewController *activeFeedController = axs_hg999_homePortraitFeedController();
+    UIViewController *listController = feedController
+        ? axs_hg999_findHomeFeedListController(feedController, feedController, 0) : nil;
+    return rootController && feedController && activeFeedController == feedController &&
+        listController && listController.isViewLoaded &&
+        [cellView isDescendantOfView:listController.view] &&
+        [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
+        axs_hg999_isVideoFullscreenEnabled();
 }
+
+// cell布局与原生播放器晚布局均从此处决策；仅几何确实改变时才创建快照。
+static void axs_hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRestore,
+                                                 BOOL playerLayoutCompleted) {
+    if (!cellView) {
+        return;
+    }
+    UIView *playerView = axs_hg999_renderViewForSelector(cellView, @selector(vPlayer));
+    UIView *mediaContainer = axs_hg999_renderViewForSelector(cellView, @selector(playerSuperView));
+    AxsHG999PlayerRenderBinding *binding = axs_hg999_playerRenderBinding(cellView);
+    AxsHG999PlayerRenderBinding *playerBinding = axs_hg999_playerRenderBinding(playerView);
+    AxsHG999PlayerRenderBinding *guard = axs_hg999_playerRenderGuard(cellView);
+    if (!guard) {
+        guard = axs_hg999_playerRenderGuard(playerView);
+    }
+    BOOL active = !forceRestore && axs_hg999_isActiveHomeFeedCell(cellView);
+    BOOL bindingIsCurrent = binding && binding.owner == cellView &&
+        binding.player == playerView && binding.mediaContainer == mediaContainer &&
+        axs_hg999_playerRenderBindingMatches(binding);
+    if (axs_hg999_playerRenderAction(active, bindingIsCurrent,
+            binding.applying || guard.applying, binding.recycling || guard.recycling) ==
+        AxsHG999PlayerRenderActionIgnore) {
+        return;
+    }
+
+    BOOL validPair = axs_hg999_playerBelongsToCell(cellView, mediaContainer, playerView);
+    if (binding && !bindingIsCurrent) {
+        axs_hg999_retirePlayerRenderBinding(binding, NO);
+        binding = nil;
+    }
+    if (playerBinding && playerBinding != binding) {
+        // 只有当前活动且真实挂接此 player 的 cell 才能接管它。
+        // 已回收的旧 cell 即使仍保留同一 vPlayer 指针，也不能清除新 owner 的关联或快照。
+        if (active && validPair) {
+            axs_hg999_retirePlayerRenderBinding(playerBinding, NO);
+            binding = nil;
+        }
+    }
+    if (active && validPair && !binding) {
+        // 必须早于 surface getter：playerView 首次布局时渲染子树可能仍为 nil。
+        binding = axs_hg999_bindPlayerRender(cellView, mediaContainer, playerView);
+    }
+
+    bindingIsCurrent = binding && binding.owner == cellView &&
+        binding.player == playerView && binding.mediaContainer == mediaContainer &&
+        axs_hg999_playerRenderBindingMatches(binding);
+    BOOL recycling = binding.recycling;
+    AxsHG999PlayerRenderAction action = axs_hg999_playerRenderAction(
+        active, bindingIsCurrent, binding.applying, recycling);
+    if (action == AxsHG999PlayerRenderActionIgnore) {
+        return;
+    }
+    if (action == AxsHG999PlayerRenderActionRestore) {
+        if (binding) {
+            axs_hg999_retirePlayerRenderBinding(binding, forceRestore);
+        }
+        return;
+    }
+
+    AxsHG999PlayerRenderBinding *currentGuard = axs_hg999_playerRenderGuard(cellView);
+    if (currentGuard && currentGuard != binding) {
+        return;
+    }
+    binding.applying = YES;
+    objc_setAssociatedObject(cellView, &axs_hg999_playerRenderGuardKey, binding,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(playerView, &axs_hg999_playerRenderGuardKey, binding,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    @try {
+        axs_hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted);
+    } @finally {
+        if (axs_hg999_playerRenderGuard(cellView) == binding) {
+            objc_setAssociatedObject(cellView, &axs_hg999_playerRenderGuardKey, nil,
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (axs_hg999_playerRenderGuard(playerView) == binding) {
+            objc_setAssociatedObject(playerView, &axs_hg999_playerRenderGuardKey, nil,
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        binding.applying = NO;
+    }
+}
+
+// 原生 FQVPlayer 最后一次 frame 写入完成后，让同一 cell renderer 重新协调。
+%hook FQVPlayer
+
+- (void)layoutSubviews {
+    %orig;
+    AxsHG999PlayerRenderBinding *binding = axs_hg999_playerRenderBinding((UIView *)self);
+    if (!binding) {
+        binding = axs_hg999_playerRenderGuard((UIView *)self);
+    }
+    UIView *owner = binding.owner;
+    if (owner && binding.player == (UIView *)self) {
+        axs_hg999_coordinateCellPlayerRender(owner, NO, YES);
+    }
+}
+
+%end
+
+
 
 static CGRect axs_hg999_playerControlRect(CGRect native,
                                            CGFloat originalHeight) {
@@ -787,17 +984,7 @@ static void axs_hg999_restorePlayerControlInset(UIView *controlView) {
         axs_hg999_restoreCellControlGeometry(cellView);
     }
 
-    UIView *mediaContainer =
-        ((id (*)(id, SEL))objc_msgSend)(self, @selector(playerSuperView));
-    UIView *playerView = ((id (*)(id, SEL))objc_msgSend)(self, @selector(vPlayer));
-    if (enabled && mediaContainer && playerView &&
-        playerView.superview == mediaContainer) {
-        CGRect renderTargetFrame = axs_hg999_fullscreenRenderRect(cellView.bounds);
-        axs_hg999_applyPlayerRenderGeometry(
-            cellView, mediaContainer, playerView, renderTargetFrame);
-    } else {
-        axs_hg999_restoreCellRenderGeometry(cellView);
-    }
+    axs_hg999_coordinateCellPlayerRender(cellView, NO, NO);
 
     UIView *controlView =
         ((id (*)(id, SEL))objc_msgSend)(self, @selector(vPlayerControlView));
@@ -835,12 +1022,23 @@ static void axs_hg999_restorePlayerControlInset(UIView *controlView) {
 
 - (void)resetToRecycle {
     UIView *cellView = (UIView *)self;
-    axs_hg999_restoreCellRenderGeometry(cellView);
+    AxsHG999PlayerRenderBinding *recyclingBinding =
+        axs_hg999_playerRenderBinding(cellView);
+    axs_hg999_coordinateCellPlayerRender(cellView, YES, NO);
     axs_hg999_restoreCellControlGeometry(cellView);
     UIView *controlView =
         ((id (*)(id, SEL))objc_msgSend)(self, @selector(vPlayerControlView));
     axs_hg999_restorePlayerControlInset(controlView);
-    %orig;
+    @try {
+        %orig;
+    } @finally {
+        // 保持 recycling 闸贯穿原生拆卸；结束后仅清旧弱链接，不恢复或新建快照。
+        if (recyclingBinding) {
+            axs_hg999_clearPlayerRenderBinding(recyclingBinding);
+            recyclingBinding.geometry = nil;
+            recyclingBinding.recycling = NO;
+        }
+    }
 }
 
 %end
