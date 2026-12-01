@@ -27,6 +27,8 @@ def body(source, signature):
 
 
 predicate = body(layout, "static BOOL axs_hg999_isShortVideoAdInsertPage")
+section_owner = body(layout, "static UIViewController *axs_hg999_listOwningSection")
+reload_adapter = body(layout, "static BOOL axs_hg999_reloadShortVideoAdSectionsInList(")
 section = layout.partition("%hook FQVShortVideoListPageSectionController")[2].partition("%end")[0]
 refresh = body(layout, "void axs_hg999_refreshShortVideoAdFilter")
 route = body(layout, "static UIViewController *axs_hg999_visibleShortVideoListForAdRefresh(")
@@ -46,13 +48,15 @@ checks["广告刷新只接受宿主窗口，窗口未知或不匹配时跳过"] 
 checks["显式广告标记只识别 BDAD 插入页"] = all(
     token in predicate for token in [
         "FQVShortVideoListPageModel", "isInsertPageModel", "SSShortVideoInsertModel",
-        "BDADShortVideoAdMaterielData", "isEmpty", "FQVShortVideoListViewController"
-    ])
+        "BDADShortVideoAdMaterielData", "isEmpty", "axs_hg999_listOwningSection(section)"
+    ]) and all(token in section_owner for token in (
+        "collectionContext", "IGListAdapter", "viewController", "FQVShortVideoListViewController"))
 checks["判定失败开放，普通插页不误删"] = (
-    "materielClass" in predicate and "isEmpty" in predicate and "return NO;" in predicate
+    'isKindOfClass:objc_lookUpClass("BDADShortVideoAdMaterielData")' in predicate
+    and "![material isEmpty]" in predicate and "return NO;" in predicate
 )
 checks["广告分页单点返回零，不删除任何数据模型"] = (
-    "- (NSInteger)numberOfItems" in section and "%orig" in section
+    "- (long long)numberOfItems" in section and "%orig" in section
     and "axs_hg999_isShortVideoAdInsertPage(self) ? 0 : originalCount" in section
     and "dataModels" not in section and "removeObject" not in section
 )
@@ -68,12 +72,16 @@ checks["设置切换刷新当前页面短视频列表 adapter"] = (
     and "axs_hg999_refreshShortVideoAdSectionsIfNeeded(list)" in refresh
     and sync_list.count("axs_hg999_reloadShortVideoAdSectionsInList(listController)") == 1
 )
+checks["广告刷新仅操作列表原生持有且归属一致的 adapter"] = all(
+    token in reload_adapter for token in (
+        "scrollComponent", "scroll.collectionView != collection", "scroll.listAdapter",
+        "adapter.viewController != listController", "[adapter collectionView] != collection"))
 checks["广告刷新只从栈顶或真实选中页面定位可见列表"] = (
     "axs_hg999_visibleShortVideoListForAdRefresh(root)" in refresh
     and "axs_hg999_rootNavigationHost(root)" in route
     and "axs_hg999_selectedTabTopController(root)" in route
     and "root.selectedViewController" in selected_tab
-    and "axs_hg999_findActiveHomeFeedListController(selected, 0)" in route
+    and "axs_hg999_findActiveHomeFeedListController(selected)" in route
     and "axs_hg999_isVisibleShortVideoList(" in route
     and "isBottomFeedTab" not in route + refresh
 )

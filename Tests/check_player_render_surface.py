@@ -57,17 +57,17 @@ checks = {
     "先安装弱 owner/player 绑定，再查询可能尚未挂载的渲染表面":
         ordered(coordinate, "axs_hg999_bindPlayerRender(cellView, mediaContainer, playerView)",
                 "axs_hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted)")
-        and ordered(apply, "@selector(playerViewContainerView)", "@selector(playerView)"),
+        and ordered(apply, "axs_hg999_playerContainer(playerView)", "axs_hg999_playerSurface(playerView)"),
     "完全匹配时不创建可选几何快照但保留弱归属":
         ordered(apply, "if (!needsChange && !state)", "state = [AxsHG999PlayerRenderGeometry new]",
                 "if (!needsChange)", "mediaContainer.frame = cellView.bounds")
         and "objc_setAssociatedObject(cellView, &axs_hg999_playerRenderBindingKey" in binding_helper,
     "先读取六项原生几何再调整外层": ordered(apply, "AxsHG999PlayerRects current", "state.baseline = current", "mediaContainer.frame = cellView.bounds"),
     "先同步缓存，再让实际视频容器与渲染视图布局": ordered(
-        apply, "axs_hg999_writePlayerCaches(", "@selector(updatePlayerLayout)",
+        apply, "axs_hg999_writePlayerCaches(", "[(FQVPlayer *)playerView updatePlayerLayout]",
         "containerView.frame = targetFrame", "[containerView layoutIfNeeded]", "[renderView layoutIfNeeded]"),
     "post-layout协调不重复触发原生播放器更新": ordered(
-        apply, "if (!playerLayoutCompleted)", "@selector(updatePlayerLayout)",
+        apply, "if (!playerLayoutCompleted)", "[(FQVPlayer *)playerView updatePlayerLayout]",
         "containerView.frame = targetFrame"),
     "弱绑定区分owner/player，几何快照弱持有surface且双向关联": all(
         token in layout for token in ["weak) UIView *owner", "weak) UIView *player",
@@ -112,17 +112,17 @@ checks = {
         and "objc_getAssociatedObject(listController" in native_height
         and "axs_hg999_viewportHeightKey(" in native_height and "axs_hg999_viewportHeightKey(" in viewport,
     "即使首页当前离屏，开关刷新也不误取第一个缓存列表":
-        "axs_hg999_findActiveHomeFeedListController(feedController, 0)" in refresh
-        and "axs_hg999_findHomeFeedListController(" not in refresh,
+        "axs_hg999_findActiveHomeFeedListController(feedController)" in refresh
+        and "axs_hg999_retainedHomeFeedController(root)" in refresh,
     "回切和关闭全屏都同步协调可见控件，不依赖 cell 再收到原生布局":
-        "axs_hg999_reconcilePlayerCellLayout(view)" in
-            body("static void axs_hg999_reconcileVisiblePlayerCell(")
+        "axs_hg999_reconcilePlayerCellLayout(cell)" in layout
+        and "[cell isDescendantOfView:outer]" in layout
         and "axs_hg999_refreshVisiblePlayerRenderCells(listController)" in refresh
         and "axs_hg999_refreshVisiblePlayerRenderCells(listController)" not in
             body("if (fullscreenPortraitFeed)", refresh),
     "媒体完整覆盖cell且实际控制根限在原生viewport高度": ordered(
         cell_reconcile, "axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)",
-        "@selector(vPlayerControlView)", "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight)")
+        "axs_hg999_cellControls(cellView)", "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight)")
         and all(token in render_policy for token in ["cellBounds.size.width", "cellBounds.size.height"])
         and "target.renderFrame = targetFrame;" in apply
         and "containerView.frame = targetFrame;" in apply
@@ -143,8 +143,13 @@ checks = {
         and "state.controlView != controlView" in apply_control
         and "return CGRectEqualToRect(cellBoundsAtApply, currentCellBounds)" in restore_policy
         and "CGRectEqualToRect(currentControl, appliedControl)" in restore_policy,
-    "播放器缓存 setter 使用正确的 CGRect 调用签名": "void (*)(id, SEL, CGRect)" in layout
-        and "CGRect (*)(id, SEL)" in layout,
+    "播放器缓存按集中头的 CGRect 类型读写": all(token in
+        (root / "Headers/AxsHG999NativeInterfaces.h").read_text(encoding="utf-8") for token in (
+            "CGRect playerViewFrame;", "CGRect containerViewFrame;"))
+        and all(token in layout for token in (
+            "rects->playerCache = player.playerViewFrame;", "rects->containerCache = player.containerViewFrame;",
+            "player.playerViewFrame = rects.playerCache;", "player.containerViewFrame = rects.containerCache;"))
+        and "objc_msgSend" not in layout,
     "只有一个 PlayerCell Hook，不切换系统全屏": len(re.findall(r"(?m)^%hook FQVShortVideoPlayerCellView$", layout)) == 1
         and not re.search(r"(?:setIsFullScreen\s*:|\.isFullScreen\s*=(?!=))", layout),
 }

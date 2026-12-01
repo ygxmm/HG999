@@ -1,3 +1,4 @@
+from collections import Counter
 from pathlib import Path
 import re
 import plistlib
@@ -9,11 +10,28 @@ setting = (root / "Sources/AxsHG999FullscreenSetting.m").read_text(encoding="utf
 page = (root / "Hooks/AxsHG999SettingsPage.xm").read_text(encoding="utf-8")
 private = (root / "Headers/AxsHG999Private.h").read_text(encoding="utf-8")
 filter_plist = plistlib.loads((root / "AxsHG999.plist").read_bytes())
+native_header = root / "Headers/AxsHG999NativeInterfaces.h"
+native = native_header.read_text(encoding="utf-8")
+units = sorted((root / "Hooks").glob("*.xm")) + sorted((root / "Sources").glob("*.m"))
+source = "\n".join(unit.read_text(encoding="utf-8") for unit in units)
+hooks = re.findall(r"(?ms)^%hook[ \t]+(\w+)\s*\n(.*?)^%end\b", source)
+registered = Counter()
+for target, body in hooks:
+    for sign, head, tail in re.findall(r"(?m)^([+-])\s*\([^\n)]*\)\s*(\w+)([^{}]*?)\{", body):
+        tail = tail.strip()
+        selector = head
+        if tail.startswith(":"):
+            selector += ":" + "".join(n + ":" for n in re.findall(r"\b(\w+)\s*:", tail))
+        registered[target, sign, selector] += 1
+native_types = re.findall(r"(?m)^@interface[ \t]+(\w+)\s*:", native)
+root_helper = r"\b(?:static(?:\s+inline)?\s+)?SSTabBarController\s*\*\s*axs_hg999_rootTabBarController\s*\(void\)\s*\{"
+other_decls = re.findall(r"(?m)^@interface[ \t]+(\w+)", source + "\n" + private)
+scoped_classes = {target for target, _ in hooks}
 
 checks = {
     "插件只注入红果": filter_plist["Filter"]["Bundles"] == ["com.phoenix.video"],
     "首页竖屏短视频的内容视口扩展": all(x in layout for x in ["root.selectedViewController", "axs_hg999_selectedTabTopController(tabController)", "SSVideoSeriesFeedViewController", "size.height > size.width"]),
-    "底栏透明范围覆盖所有根标签页": all(x in style for x in ["axs_hg999_shouldClearRootTabBar", "controller.customTabBar == tabBar"]) and all(x not in style[style.find("static BOOL axs_hg999_shouldClearRootTabBar"):style.find("static id axs_hg999_backgroundValueForKey")] for x in ["isBottomFeedTab", "SSVideoSeriesFeedViewController"]),
+    "底栏透明范围覆盖所有根标签页": all(x in style for x in ["axs_hg999_shouldClearRootTabBar", "controller.customTabBar == tabBar"]) and all(x not in style[style.find("static BOOL axs_hg999_shouldClearRootTabBar"):style.find("static char axs_hg999_tabBarStateKey")] for x in ["isBottomFeedTab", "SSVideoSeriesFeedViewController"]),
     "短视频广告过滤覆盖所有视频列表的明确广告插页": all(x in layout for x in ["%hook FQVShortVideoListPageSectionController", "axs_hg999_isShortVideoAdInsertPage(self)", "numberOfItems"]) and "removeDataModel" not in layout,
     "短视频广告过滤开关默认关闭并跨页面刷新当前列表": (
         all(x in setting + page for x in ["filter_short_video_ads", "axs_hg999_isShortVideoAdFilterEnabled", "axs_hg999_setShortVideoAdFilterEnabled", "过滤短视频广告"])
@@ -33,12 +51,12 @@ checks = {
     "回首页 list viewDidAppear 后刷新 portrait renderer": all(x in layout for x in ["- (void)viewDidAppear:(BOOL)animated", "activeListController == listController", "axs_hg999_refreshVideoFeedLayout();"]) and "axs_hg999_refreshVideoFeedLayout()" not in style,
     "只按真实竖屏素材扩大分页尺寸": all(x in layout for x in ["axs_hg999_videoModelIsPortrait", "videoWidth", "videoHeight", "originalSize.height = fullScreenSize.height"]),
     "透明 helper 只改直接背景及按钮 alpha 并可恢复": all(x in style for x in ["lightEffectView", "darkEffectView", "lineView", "view.alpha = 0.0", "view.hidden = YES", "button.alpha = 1.0;", "@\"alphaOnly\": @YES", "if (!snapshot[@\"alphaOnly\"])" ]) and all(x not in style for x in ["button.hidden =", "button.frame =", "button.isUserInteractionEnabled"]),
-    "背景图仅在 direct imageView 有内容时进入可逆快照": all(x in style for x in ["backgroundImageView", "[imageValue superview] == tabBar", "backgroundImage.image || backgroundImage.layer.contents", "@\"hidden\": @(view.hidden)", "view.hidden = [snapshot[@\"hidden\"] boolValue]"]),
+    "背景图仅在 direct typed imageView 有内容时进入可逆快照": all(x in style for x in ["tabBar.backgroundImageView", "backgroundImage.superview == tabBar", "backgroundImage.image || backgroundImage.layer.contents", "@\"hidden\": @(view.hidden)", "view.hidden = [snapshot[@\"hidden\"] boolValue]"]),
     "列表视口随开关扩展并可恢复": all(x in layout for x in ["boundsSize.height", "originalHeight", "collectionView.frame = frame", "invalidateLayout"]),
     "分页尺寸适配全屏 viewport": "originalSize.height = fullScreenSize.height" in layout,
     "播放器画面填满 cell 且不改原生控件 inset": "mediaContainer.frame = cellView.bounds" in layout and "playerView.frame = mediaContainer.bounds" in layout and "setContentInsetBottom:" not in layout,
     "分页后回到当前同一作品": "scrollToItemAtIndexPath:currentIndexPath" in layout,
-    "关闭开关时能跨标签恢复原始分页": "activeFeedController ?:" in layout and "axs_hg999_findVideoFeedController(tabController, 0)" in layout and "CGFloat targetHeight = enabled ? boundsSize.height : originalHeight;" in layout,
+    "关闭开关时能跨标签恢复原始分页": "activeFeedController ?:" in layout and "axs_hg999_retainedHomeFeedController(tabController)" in layout and "CGFloat targetHeight = enabled ? boundsSize.height : originalHeight;" in layout,
     "开关分别刷新外观与内容布局": "axs_hg999_refreshVideoFeedLayout()" in setting and "axs_hg999_refreshVideoTabBarAppearance()" in setting,
     "底栏原生外观不复制伪样式": "axs_hg999_transparentTabBarStyle" not in style and "style.backgroundColor =" not in style and "SSTabBarAppearanceStyle *style =" not in style and "%orig;" in style,
     "全屏 renderer 保持全高且 UI overlay 根限在原生 viewport": all(
@@ -54,6 +72,22 @@ checks = {
     "唯一声明头含布局刷新函数": private.count("axs_hg999_refreshVideoFeedLayout") == 1,
     "全屏和底栏透明分别使用原有独立开关": all(x in page for x in ["视频全屏播放", "底栏背景透明", "UISwitch", "settingSwitchChanged:", "axs_hg999_isVideoFullscreenEnabled()", "axs_hg999_isTabBarBackgroundTransparent()", "axs_hg999_setVideoFullscreenEnabled(sender.isOn)", "axs_hg999_setTabBarBackgroundTransparent(sender.isOn)"]) and "SSSettingTableViewCell" not in page,
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
+    "全部具体 Hook 类和 selector 只有一个注册位置": (
+        len(hooks) == len(scoped_classes) == 18 and sum(registered.values()) == 31
+        and all(n == 1 for n in registered.values())
+        and not any(c.startswith("UI") for c in scoped_classes)
+    ),
+    "所有 Hook 的原生类只在集中头声明": (
+        '#import "AxsHG999NativeInterfaces.h"' in private
+        and scoped_classes <= set(native_types) and len(native_types) == len(set(native_types))
+        and not set(native_types).intersection(other_decls)
+    ),
+    "全仓只解析一个原生根栏，不做类名子串或字符串 selector 匹配": (
+        len(re.findall(root_helper, native + source)) == 1
+        and not re.search(r"\bobjc_msgSend\b|NSSelectorFromString\s*\(|NSStringFromClass\s*\(|(?<!\w)valueForKey\s*:", source)
+        and not any(re.search(rf"\b{target}\.class\b|\[\s*{target}\s+class\s*\]", source)
+                    for target in native_types)
+    ),
     "分页 Hook selector 唯一": len(re.findall(r"(?m)^%hook FQVShortVideoListViewController$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoSectionController$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoPlayerCellView$", layout)) == 1,
 }
 for name, ok in checks.items():

@@ -35,9 +35,17 @@ apply = function_body(source, "- (void)applyTabBarAppearanceStyle:(SSTabBarAppea
 layout_method = function_body(source, "- (void)layoutSubviews")
 settle = function_body(source, "- (void)settleBottomTabBarAppearanceWithTabModel:(id)tabModel")
 checks["根栏判定独立于透明开关，关闭后仍可恢复"] = bool(root_check) and "axs_hg999_isTabBarBackgroundTransparent" not in root_check
+checks["根控制器 getter 由集中头提供，无重复 runtime getter"] = (
+    "axs_hg999_rootTabBarController()" in source and
+    "static SSTabBarController *axs_hg999_rootTabBarController" not in source and
+    "getRootTabBarController" not in source
+)
 checks["无伪样式复制和私有动态 alloc/init"] = "axs_hg999_transparentTabBarStyle" not in source and "@selector(alloc)" not in source and "@selector(init)" not in source
-checks["只针对直接 effect 与 line 背景子视图，不递归 UIKit 内部树"] = all(k in source for k in ["lightEffectView", "darkEffectView", "lineView", "[value superview] == tabBar"]) and "axs_hg999_clearVisualEffectTree" not in source
-checks["背景图仅处理 direct 且有 image/contents 的 imageView，并复用可逆快照"] = all(k in source for k in ["backgroundImageView", "[imageValue superview] == tabBar", "backgroundImage.image || backgroundImage.layer.contents", "@\"hidden\": @(view.hidden)", "view.hidden = [snapshot[@\"hidden\"] boolValue]"])
+checks["精确 typed getter 取直接 effect/line 视图，不使用 KVC 或异常"] = (
+    all(k in source for k in ["tabBar.lightEffectView", "tabBar.darkEffectView", "tabBar.lineView", "tabBar.backgroundImageView", "view.superview == tabBar"]) and
+    "valueForKey" not in source and "@try" not in source and "@catch" not in source
+)
+checks["背景图仅处理 direct 且有 image/contents 的 typed imageView，并复用可逆快照"] = all(k in source for k in ["tabBar.backgroundImageView", "backgroundImage.superview == tabBar", "backgroundImage.image || backgroundImage.layer.contents", "@\"hidden\": @(view.hidden)", "view.hidden = [snapshot[@\"hidden\"] boolValue]"])
 
 def image_snapshot_model(image, contents, alpha, hidden):
     if not (image or contents):
@@ -54,8 +62,11 @@ checks["透明开启将 native color 截为 clear；关闭时透传"] = "%orig([
 checks["原生 apply/layout 保持原样并以生命周期包围可逆处理"] = all(k in apply for k in ["axs_hg999_beginNativeTabBarUpdate(self);", "%orig;", "axs_hg999_endNativeTabBarUpdate(self);"]) and all(k in layout_method for k in ["axs_hg999_beginNativeTabBarUpdate(self);", "%orig;", "axs_hg999_endNativeTabBarUpdate(self);"])
 checks["settle 不再重复 apply 样式且只包围原生调用"] = all(k in settle for k in ["axs_hg999_beginNativeTabBarUpdate(tabBar);", "%orig;", "axs_hg999_endNativeTabBarUpdate(tabBar);"]) and "applyTabBarAppearanceStyle:" not in settle and "axs_hg999_transparentTabBarStyle" not in settle
 button_helper = function_body(source, "static NSArray<UIView *> *axs_hg999_rootTabBarButtons")
-checks["alpha-only 按钮修复限定于 contentView 的直接 TabBarTextButton"] = all(
-    token in button_helper for token in ["contentView", "SSTabBarTextButton", "[value superview] != tabBar"]
+checks["alpha-only 按钮修复限定于精确类名与 contentView 直接归属"] = (
+    all(token in button_helper for token in [
+        "contentView", 'objc_getClass("SSTabBarTextButton")',
+        "[view isKindOfClass:buttonClass]", "view.superview == contentView"
+    ]) and "containsString" not in button_helper and "valueForKey" not in button_helper
 )
 checks["按钮 alpha=1 修复保存原 alpha，关闭时仅恢复 alpha"] = (
     "button.alpha > 0.01" in source and "button.alpha = 1.0;" in source and

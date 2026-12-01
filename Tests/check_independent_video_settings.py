@@ -29,6 +29,7 @@ def function_body(source, signature):
 
 full_setter = function_body(setting, "BOOL axs_hg999_setVideoFullscreenEnabled")
 bar_setter = function_body(setting, "BOOL axs_hg999_setTabBarBackgroundTransparent")
+bar_refresh = function_body(setting, "void axs_hg999_refreshVideoTabBarAppearance(void)")
 home_feed_helper = function_body(layout, "static UIViewController *axs_hg999_homePortraitFeedController")
 selected_tab = function_body(layout, "static UIViewController *axs_hg999_selectedTabTopController")
 checks = {
@@ -36,6 +37,11 @@ checks = {
     "首页扩高只读取全屏开关": "axs_hg999_isVideoFullscreenEnabled()" in layout and "axs_hg999_isVideoFullscreenTabBarTransparent()" not in layout,
     "全屏开关只刷新内容布局": "axs_hg999_refreshVideoFeedLayout()" in full_setter and "axs_hg999_refreshVideoTabBarAppearance()" not in full_setter,
     "底栏透明开关只刷新底栏外观": "axs_hg999_refreshVideoTabBarAppearance()" in bar_setter and "axs_hg999_refreshVideoFeedLayout()" not in bar_setter,
+    "透明刷新复用集中根 getter，不重复动态消息或 manager 查找": (
+        "axs_hg999_rootTabBarController()" in bar_refresh and
+        "getRootTabBarController" not in setting and "SSNavigationManager" not in setting and
+        "objc_msgSend" not in setting and "objc_getClass" not in setting
+    ),
     "新开关缺省时兼容旧合并键": "video_fullscreen_tab_bar_transparent" in setting and "defaultValue:nil" in setting,
     "设置页按 DYYY 标准开关安全重读设置源码": all(x in page for x in ["UISwitch", "accessoryView", "UIControlEventValueChanged", "settingSwitchChanged:", "sender.tag == 0", "sender.tag == 1", "sender.tag == 2", "sender.tag == 3"]) and "SSSettingTableViewCell" not in page,
     "设置页按固定行序读取并独立写入": all(x in page for x in ["section == 0 ? 4 : 0", "indexPath.row == 0", "indexPath.row > 3", "过滤短视频广告", "axs_hg999_isShortVideoAdFilterEnabled()", "axs_hg999_setShortVideoAdFilterEnabled(sender.isOn)", "axs_hg999_isVideoFullscreenEnabled()", "axs_hg999_isTabBarBackgroundTransparent()", "axs_hg999_isLiveFilterEnabled()", "axs_hg999_setLiveFilterEnabled(sender.isOn)", "sender.tag == 3"]),

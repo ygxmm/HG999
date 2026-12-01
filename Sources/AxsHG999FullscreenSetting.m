@@ -1,6 +1,3 @@
-#import <objc/message.h>
-#import <objc/runtime.h>
-
 #import "AxsHG999Private.h"
 
 static NSString * const axs_hg999_videoFullscreenEnabledKey =
@@ -85,15 +82,7 @@ BOOL axs_hg999_setLiveFilterEnabled(BOOL enabled) {
 // 按红果当前选中的标签页和样式参数重新应用原生底栏外观。
 void axs_hg999_refreshVideoTabBarAppearance(void) {
     void (^refresh)(void) = ^{
-        Class managerClass = objc_getClass("SSNavigationManager");
-        if (!managerClass) {
-            return;
-        }
-        SSTabBarController *controller = ((id (*)(id, SEL))objc_msgSend)(
-            managerClass, @selector(getRootTabBarController));
-        if (!controller) {
-            return;
-        }
+        SSTabBarController *controller = axs_hg999_rootTabBarController();
 
         id tabModel = controller.settledBottomTabBarAppearanceTabModel;
         BOOL useVideoFeedStyle = controller.settledBottomTabBarAppearanceUseVideoFeedStyle;

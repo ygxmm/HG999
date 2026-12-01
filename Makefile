@@ -10,7 +10,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = AxsHG999
 AxsHG999_FILES = $(wildcard Hooks/*.xm Sources/*.m)
 AxsHG999_CFLAGS = -fobjc-arc -I./Headers -I./Sources
-AxsHG999_FRAMEWORKS = UIKit Foundation CoreFoundation
+AxsHG999_FRAMEWORKS = UIKit Foundation CoreFoundation QuartzCore
 AxsHG999_LIBRARIES = substrate
 
 include $(THEOS_MAKE_PATH)/tweak.mk

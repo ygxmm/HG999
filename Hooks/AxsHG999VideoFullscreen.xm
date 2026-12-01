@@ -1,17 +1,8 @@
-#import <objc/message.h>
 #import <objc/runtime.h>
 
 #import "AxsHG999Private.h"
 
-// 通过运行时获取红果根标签栏控制器，避免生成私有类链接符号。
-static SSTabBarController *axs_hg999_rootTabBarController(void) {
-    Class managerClass = objc_getClass("SSNavigationManager");
-    if (!managerClass) {
-        return nil;
-    }
-    return ((id (*)(id, SEL))objc_msgSend)(managerClass,
-                                           @selector(getRootTabBarController));
-}
+// 根栏解析由集中原生接口头提供；不重复查找或链接红果私有类。
 
 // 根栏判定独立于开关；透明关闭时仍需识别并恢复已处理的背景视图。
 static BOOL axs_hg999_isRootTabBar(SSTabBar *tabBar) {
@@ -29,16 +20,6 @@ static BOOL axs_hg999_shouldClearRootTabBar(SSTabBar *tabBar) {
            axs_hg999_isTabBarBackgroundTransparent();
 }
 
-// 动态读取私有背景 ivar，避免产生私有类或 ivar 的静态链接依赖。
-static id axs_hg999_backgroundValueForKey(SSTabBar *tabBar, NSString *key) {
-    @try {
-        return [tabBar valueForKey:key];
-    } @catch (NSException *exception) {
-        (void)exception;
-        return nil;
-    }
-}
-
 static char axs_hg999_tabBarStateKey;
 
 static NSMutableDictionary *axs_hg999_tabBarState(SSTabBar *tabBar) {
@@ -54,35 +35,46 @@ static NSMutableDictionary *axs_hg999_tabBarState(SSTabBar *tabBar) {
     return state;
 }
 
-// 只操作已确认的直接背景子视图；不遍历 UIVisualEffectView 内部树。
+// 精确使用同版已声明的 typed getter；只处理仍由红果持有的直接背景视图。
+static void axs_hg999_addDirectBackgroundView(NSMutableArray<UIView *> *views,
+                                               UIView *view,
+                                               SSTabBar *tabBar) {
+    if ([view isKindOfClass:UIView.class] && view.superview == tabBar) {
+        [views addObject:view];
+    }
+}
+
 static NSArray<UIView *> *axs_hg999_rootTabBarBackgroundViews(SSTabBar *tabBar) {
     NSMutableArray<UIView *> *views = [NSMutableArray array];
-    for (NSString *key in @[@"lightEffectView", @"darkEffectView", @"lineView"]) {
-        id value = axs_hg999_backgroundValueForKey(tabBar, key);
-        if ([value isKindOfClass:UIView.class] && [value superview] == tabBar) {
-            [views addObject:(UIView *)value];
-        }
-    }
+    axs_hg999_addDirectBackgroundView(views, tabBar.lightEffectView, tabBar);
+    axs_hg999_addDirectBackgroundView(views, tabBar.darkEffectView, tabBar);
+    axs_hg999_addDirectBackgroundView(views, tabBar.lineView, tabBar);
 
-    id imageValue = axs_hg999_backgroundValueForKey(tabBar, @"backgroundImageView");
-    if ([imageValue isKindOfClass:UIImageView.class] && [imageValue superview] == tabBar) {
-        UIImageView *backgroundImage = (UIImageView *)imageValue;
-        if (backgroundImage.image || backgroundImage.layer.contents) {
-            [views addObject:backgroundImage];
-        }
+    UIImageView *backgroundImage = tabBar.backgroundImageView;
+    if ([backgroundImage isKindOfClass:UIImageView.class] &&
+        backgroundImage.superview == tabBar &&
+        (backgroundImage.image || backgroundImage.layer.contents)) {
+        [views addObject:backgroundImage];
     }
     return views;
 }
 
 static NSArray<UIView *> *axs_hg999_rootTabBarButtons(SSTabBar *tabBar) {
-    id value = axs_hg999_backgroundValueForKey(tabBar, @"contentView");
-    if (![value isKindOfClass:UIView.class] || [value superview] != tabBar) {
+    UIView *contentView = tabBar.contentView;
+    if (![contentView isKindOfClass:UIView.class] || contentView.superview != tabBar) {
+        return @[];
+    }
+
+    // 用同版确切类名作运行时类型检查，保留 KVO/HMD 子类的 isKindOfClass 语义；
+    // 仅修复实际归属于该 contentView 的直接按钮，不更改点击和层级。
+    Class buttonClass = objc_getClass("SSTabBarTextButton");
+    if (!buttonClass) {
         return @[];
     }
 
     NSMutableArray<UIView *> *buttons = [NSMutableArray array];
-    for (UIView *view in ((UIView *)value).subviews) {
-        if ([NSStringFromClass(view.class) containsString:@"SSTabBarTextButton"]) {
+    for (UIView *view in contentView.subviews) {
+        if ([view isKindOfClass:buttonClass] && view.superview == contentView) {
             [buttons addObject:view];
         }
     }

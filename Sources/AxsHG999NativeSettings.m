@@ -1,4 +1,3 @@
-#import <objc/message.h>
 #import <objc/runtime.h>
 
 #import "AxsHG999Private.h"
@@ -17,9 +16,9 @@ UITableViewCell *axs_hg999_dequeueNativeSettingCell(UITableView *tableView,
                                      reuseIdentifier:reuseIdentifier];
     }
 
-    id allocated = ((id (*)(id, SEL))objc_msgSend)(cellClass, @selector(alloc));
-    id initialized = ((id (*)(id, SEL, NSInteger, id))objc_msgSend)(
-        allocated, @selector(initWithStyle:reuseIdentifier:),
-        UITableViewCellStyleDefault, reuseIdentifier);
-    return [initialized isKindOfClass:[UITableViewCell class]] ? initialized : nil;
+    // selector/initializer 由同版头文件证实；typed alloc/init 让 ARC 保持对象返回所有权。
+    UITableViewCell *allocated = [cellClass alloc];
+    UITableViewCell *initialized = [allocated
+        initWithStyle:UITableViewCellStyleDefault reuseIdentifier:reuseIdentifier];
+    return [initialized isKindOfClass:UITableViewCell.class] ? initialized : nil;
 }

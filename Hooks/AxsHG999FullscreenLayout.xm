@@ -1,5 +1,5 @@
-#import <objc/message.h>
 #import <objc/runtime.h>
+#import <QuartzCore/QuartzCore.h>
 
 #import "AxsHG999Private.h"
 
@@ -16,20 +16,6 @@ static void axs_hg999_refreshShortVideoAdSectionsIfNeeded(UIViewController *list
 static UIViewController *axs_hg999_visibleShortVideoListForAdRefresh(
     SSTabBarController *root);
 static void axs_hg999_refreshVisiblePlayerRenderCells(UIViewController *listController);
-
-// 获取红果当前根标签栏控制器。
-static SSTabBarController *axs_hg999_layoutRootTabBarController(void) {
-    Class managerClass = objc_getClass("SSNavigationManager");
-    if (!managerClass) {
-        return nil;
-    }
-    return ((id (*)(id, SEL))objc_msgSend)(managerClass,
-                                           @selector(getRootTabBarController));
-}
-
-// 查找根 TabBar Controller 中已加载的视频 Feed。
-static UIViewController *axs_hg999_findVideoFeedController(UIViewController *controller,
-                                                            NSUInteger depth);
 
 // 压入分集播放页后，根标签仍指向首页；外层导航栈才决定当前页面归属。
 static UIViewController *axs_hg999_rootNavigationHost(SSTabBarController *root) {
@@ -48,7 +34,7 @@ static UIViewController *axs_hg999_selectedTabTopController(SSTabBarController *
 }
 
 static UIViewController *axs_hg999_activeEpisodeListController(void) {
-    SSTabBarController *root = axs_hg999_layoutRootTabBarController();
+    SSTabBarController *root = axs_hg999_rootTabBarController();
     UIViewController *top = axs_hg999_rootNavigationHost(root);
     Class listClass = objc_getClass("FQVShortVideoListViewController");
     if (!listClass || ![top isKindOfClass:listClass] || !top.viewIfLoaded.window) {
@@ -60,7 +46,7 @@ static UIViewController *axs_hg999_activeEpisodeListController(void) {
 
 // 只认底栏实际选中的页面；isBottomFeedTab 在其他底栏页也可能为真。
 static UIViewController *axs_hg999_homePortraitFeedController(void) {
-    SSTabBarController *tabController = axs_hg999_layoutRootTabBarController();
+    SSTabBarController *tabController = axs_hg999_rootTabBarController();
     UIViewController *host = axs_hg999_rootNavigationHost(tabController);
     if (host != tabController && ![host isKindOfClass:[AxsHG999SettingsViewController class]]) {
         return nil;
@@ -78,90 +64,49 @@ static UIViewController *axs_hg999_homePortraitFeedController(void) {
     CGSize size = selected.view.bounds.size;
     return size.height > size.width ? selected : nil;
 }
-// 搜索已加载的首页视频流，用于在非首页页面关闭开关时恢复原布局。
-static UIViewController *axs_hg999_findVideoFeedController(UIViewController *controller,
-                                                            NSUInteger depth) {
-    if (!controller || depth > 10) {
-        return nil;
-    }
-    Class feedClass = objc_getClass("SSVideoSeriesFeedViewController");
-    if (feedClass && [controller isKindOfClass:feedClass]) {
-        return controller;
-    }
-    for (UIViewController *child in controller.childViewControllers) {
-        UIViewController *found = axs_hg999_findVideoFeedController(child, depth + 1);
-        if (found) {
-            return found;
+// 关态恢复只找根标签直接持有的首页，避免从其他页面的容器树猜测。
+static UIViewController *axs_hg999_retainedHomeFeedController(SSTabBarController *root) {
+    UIViewController *match = nil;
+    Class type = objc_lookUpClass("SSVideoSeriesFeedViewController");
+    for (UIViewController *tab in root.viewControllers) {
+        UIViewController *page = [tab isKindOfClass:[UINavigationController class]]
+            ? ((UINavigationController *)tab).viewControllers.firstObject : tab;
+        if (type && [page isKindOfClass:type]) {
+            if (match) return nil;
+            match = page;
         }
     }
-    return nil;
+    return match;
 }
 
-// 找到首页视频列表控制器，避免修改剧场和其他列表。
-static UIViewController *axs_hg999_findHomeFeedListController(
-    UIViewController *controller, UIViewController *feedController, NSUInteger depth) {
-    if (!controller || !feedController || depth > 10) {
-        return nil;
-    }
-
-    Class listClass = objc_getClass("FQVShortVideoListViewController");
-    if (listClass && [controller isKindOfClass:listClass]) {
-        UIViewController *parent = controller;
-        while (parent && parent != feedController) {
-            parent = parent.parentViewController;
-        }
-        return parent == feedController ? controller : nil;
-    }
-
-    for (UIViewController *child in controller.childViewControllers) {
-        UIViewController *found =
-            axs_hg999_findHomeFeedListController(child, feedController, depth + 1);
-        if (found) {
-            return found;
-        }
-    }
-    return nil;
-}
-
-// 在首页 Feed 视图树中定位 CategoryListContainer，并读取其真正选中的视频子控制器。
-static UIView *axs_hg999_findCategoryListContainerView(UIView *view, Class containerClass,
-                                                        NSUInteger depth) {
-    if (!view || !containerClass || depth > 12) {
-        return nil;
-    }
-    if ([view isKindOfClass:containerClass]) {
-        return view;
-    }
-    for (UIView *child in view.subviews) {
-        UIView *found = axs_hg999_findCategoryListContainerView(child, containerClass, depth + 1);
-        if (found) {
-            return found;
-        }
-    }
-    return nil;
-}
-
-// 找到首页当前选中的内层短视频列表，避免把离屏缓存的分类当成活动 Feed。
 static UIViewController *axs_hg999_findActiveHomeFeedListController(
-    UIViewController *feedController, NSUInteger depth) {
-    if (!feedController || depth > 10 || !feedController.isViewLoaded) {
+    UIViewController *feedController) {
+    if (![feedController isKindOfClass:objc_lookUpClass("SSVideoSeriesFeedViewController")] ||
+        !feedController.isViewLoaded || ![feedController respondsToSelector:@selector(containerView)]) {
         return nil;
     }
-
-    Class categoryContainerClass = objc_getClass("FQRJXCategoryListContainerView");
-    UIView *categoryContainerView = axs_hg999_findCategoryListContainerView(
-        feedController.view, categoryContainerClass, 0);
-    SEL selectedListSelector = NSSelectorFromString(@"currentSelectedListViewController");
-    if (categoryContainerView && [categoryContainerView respondsToSelector:selectedListSelector]) {
-        UIViewController *selectedList =
-            ((id (*)(id, SEL))objc_msgSend)(categoryContainerView, selectedListSelector);
-        UIViewController *activeList = selectedList
-            ? axs_hg999_findHomeFeedListController(selectedList, selectedList, 0) : nil;
-        if (activeList) {
-            return activeList;
+    SSVideoSeriesFeedViewController *feed = (SSVideoSeriesFeedViewController *)feedController;
+    FQRJXCategoryListContainerView *container = feed.containerView;
+    if (![container isKindOfClass:objc_lookUpClass("FQRJXCategoryListContainerView")] ||
+        ![container isDescendantOfView:feed.viewIfLoaded] ||
+        ![container respondsToSelector:@selector(currentSelectedListViewController)]) {
+        return nil;
+    }
+    UIViewController *selected = [container currentSelectedListViewController];
+    Class type = objc_lookUpClass("FQVShortVideoListViewController");
+    if (![selected isKindOfClass:[UIViewController class]]) return nil;
+    if (type && [selected isKindOfClass:type]) return selected;
+    // 分类可能是容器；只接受该分类唯一归属的已加载视频子列表。
+    UIViewController *match = nil;
+    UIView *selectedView = selected.viewIfLoaded;
+    if (!type || !selectedView) return nil;
+    for (UIViewController *child in selected.childViewControllers) {
+        if ([child isKindOfClass:type] && [child.viewIfLoaded isDescendantOfView:selectedView]) {
+            if (match) return nil;
+            match = child;
         }
     }
-    return nil;
+    return match;
 }
 
 static BOOL axs_hg999_isHomeFeedListController(UIViewController *listController,
@@ -173,30 +118,26 @@ static BOOL axs_hg999_isHomeFeedListController(UIViewController *listController,
     return parent == feedController;
 }
 
-// 递归找到数据源确实为 IGListAdapter 的短视频分页集合视图。
-static UICollectionView *axs_hg999_findVideoCollectionView(UIView *view,
-                                                             NSUInteger depth) {
-    if (!view || depth > 10) {
+static FQVShortVideoListPlayer *axs_hg999_listPlayerForController(UIViewController *controller) {
+    if (![controller isKindOfClass:objc_lookUpClass("FQVShortVideoListViewController")] ||
+        ![controller respondsToSelector:@selector(listPlayer)]) {
         return nil;
     }
+    FQVShortVideoListPlayer *player = ((FQVShortVideoListViewController *)controller).listPlayer;
+    return [player isKindOfClass:objc_lookUpClass("FQVShortVideoListPlayer")] &&
+        [player respondsToSelector:@selector(viewController)] && player.viewController == controller ? player : nil;
+}
 
-    Class collectionClass = objc_getClass("FQVCollectionView");
-    if (collectionClass && [view isKindOfClass:collectionClass] &&
-        [view respondsToSelector:@selector(dataSource)]) {
-        id dataSource = ((id (*)(id, SEL))objc_msgSend)(view, @selector(dataSource));
-        if ([NSStringFromClass([dataSource class]) containsString:@"IGListAdapter"]) {
-            return (UICollectionView *)view;
-        }
-    }
-
-    for (UIView *child in view.subviews) {
-        UICollectionView *found =
-            axs_hg999_findVideoCollectionView(child, depth + 1);
-        if (found) {
-            return found;
-        }
-    }
-    return nil;
+// 使用该 listPlayer 原生持有的集合，不从视图树挑一个名字相似的 IGList 数据源。
+static UICollectionView *axs_hg999_videoCollectionForList(UIViewController *controller) {
+    UIView *listView = controller.viewIfLoaded;
+    if (!listView) return nil;
+    FQVShortVideoListPlayer *player = axs_hg999_listPlayerForController(controller);
+    UICollectionView *collection =
+        [player respondsToSelector:@selector(collectionView)] ? player.collectionView : nil;
+    return [collection isKindOfClass:objc_lookUpClass("FQVCollectionView")] &&
+        [collection isDescendantOfView:listView] &&
+        [(id)collection.dataSource isKindOfClass:objc_lookUpClass("IGListAdapter")] ? collection : nil;
 }
 
 static BOOL axs_hg999_videoSizeIsPortrait(double width, double height) {
@@ -204,47 +145,30 @@ static BOOL axs_hg999_videoSizeIsPortrait(double width, double height) {
 }
 
 static BOOL axs_hg999_videoModelSize(id dataModel, double *width, double *height) {
-    if (!dataModel || !width || !height) {
+    if (!width || !height || ![dataModel isKindOfClass:objc_lookUpClass("FQVShortVideoDataModel")]) {
         return NO;
     }
-
-    SEL videoInfoSelector = NSSelectorFromString(@"videoInfo");
-    SEL videoWidthSelector = NSSelectorFromString(@"videoWidth");
-    SEL videoHeightSelector = NSSelectorFromString(@"videoHeight");
-    if ([dataModel respondsToSelector:videoInfoSelector]) {
-        id videoInfo = ((id (*)(id, SEL))objc_msgSend)(dataModel, videoInfoSelector);
-        if ([videoInfo respondsToSelector:videoWidthSelector] &&
-            [videoInfo respondsToSelector:videoHeightSelector]) {
-            double candidateWidth = ((double (*)(id, SEL))objc_msgSend)(videoInfo, videoWidthSelector);
-            double candidateHeight = ((double (*)(id, SEL))objc_msgSend)(videoInfo, videoHeightSelector);
-            if (isfinite(candidateWidth) && isfinite(candidateHeight) &&
-                candidateWidth > 0.0 && candidateHeight > 0.0) {
-                *width = candidateWidth;
-                *height = candidateHeight;
-                return YES;
-            }
-        }
+    FQVShortVideoDataModel *model = dataModel;
+    FQVPlayerVideoInfo *info = [model respondsToSelector:@selector(videoInfo)] ? model.videoInfo : nil;
+    double w = 0.0, h = 0.0;
+    if ([info isKindOfClass:objc_lookUpClass("FQVPlayerVideoInfo")] &&
+        [info respondsToSelector:@selector(videoWidth)] && [info respondsToSelector:@selector(videoHeight)]) {
+        w = info.videoWidth;
+        h = info.videoHeight;
     }
-
-    SEL shortVideoModelSelector = NSSelectorFromString(@"shortVideoModel");
-    if ([dataModel respondsToSelector:shortVideoModelSelector]) {
-        id shortVideoModel = ((id (*)(id, SEL))objc_msgSend)(dataModel,
-                                                             shortVideoModelSelector);
-        if ([shortVideoModel respondsToSelector:videoWidthSelector] &&
-            [shortVideoModel respondsToSelector:videoHeightSelector]) {
-            double candidateWidth = ((double (*)(id, SEL))objc_msgSend)(shortVideoModel,
-                                                                         videoWidthSelector);
-            double candidateHeight = ((double (*)(id, SEL))objc_msgSend)(shortVideoModel,
-                                                                          videoHeightSelector);
-            if (isfinite(candidateWidth) && isfinite(candidateHeight) &&
-                candidateWidth > 0.0 && candidateHeight > 0.0) {
-                *width = candidateWidth;
-                *height = candidateHeight;
-                return YES;
-            }
+    if (!isfinite(w) || !isfinite(h) || w <= 0.0 || h <= 0.0) {
+        FQVShortVideoModel *source = [model respondsToSelector:@selector(shortVideoModel)] ? model.shortVideoModel : nil;
+        if (![source isKindOfClass:objc_lookUpClass("FQVShortVideoModel")] ||
+            ![source respondsToSelector:@selector(videoWidth)] || ![source respondsToSelector:@selector(videoHeight)]) {
+            return NO;
         }
+        w = source.videoWidth;
+        h = source.videoHeight;
     }
-    return NO;
+    if (!isfinite(w) || !isfinite(h) || w <= 0.0 || h <= 0.0) return NO;
+    *width = w;
+    *height = h;
+    return YES;
 }
 
 // 仅依据红果短视频数据模型中的实际宽高判方向；未知尺寸按原生尺寸处理。
@@ -262,7 +186,7 @@ static BOOL axs_hg999_videoPlayerCellIsPortrait(UIView *cellView) {
     for (NSUInteger depth = 0; view && depth < 10; depth++, view = view.superview) {
         if (outerCellClass && [view isKindOfClass:outerCellClass] &&
             [view respondsToSelector:@selector(model)]) {
-            id model = ((id (*)(id, SEL))objc_msgSend)(view, @selector(model));
+            FQVShortVideoDataModel *model = ((FQVShortVideoCell *)view).model;
             double width = 0.0;
             double height = 0.0;
             if (axs_hg999_videoModelSize(model, &width, &height)) {
@@ -272,16 +196,12 @@ static BOOL axs_hg999_videoPlayerCellIsPortrait(UIView *cellView) {
         }
     }
 
-    UIView *player = ((id (*)(id, SEL))objc_msgSend)(cellView, @selector(vPlayer));
-    SEL engineSelector = NSSelectorFromString(@"videoEngine");
-    id engine = [player respondsToSelector:engineSelector]
-        ? ((id (*)(id, SEL))objc_msgSend)(player, engineSelector) : nil;
-    SEL widthSelector = NSSelectorFromString(@"getVideoWidth");
-    SEL heightSelector = NSSelectorFromString(@"getVideoHeight");
-    if ([engine respondsToSelector:widthSelector] && [engine respondsToSelector:heightSelector]) {
-        long long width = ((long long (*)(id, SEL))objc_msgSend)(engine, widthSelector);
-        long long height = ((long long (*)(id, SEL))objc_msgSend)(engine, heightSelector);
-        return axs_hg999_videoSizeIsPortrait(width, height);
+    FQVShortVideoPlayerCellView *cell = (FQVShortVideoPlayerCellView *)cellView;
+    FQVPlayer *player = [cell respondsToSelector:@selector(vPlayer)] ? cell.vPlayer : nil;
+    TTVideoEngine *engine = [player respondsToSelector:@selector(videoEngine)] ? [player videoEngine] : nil;
+    if ([engine isKindOfClass:objc_lookUpClass("TTVideoEngine")] &&
+        [engine respondsToSelector:@selector(getVideoWidth)] && [engine respondsToSelector:@selector(getVideoHeight)]) {
+        return axs_hg999_videoSizeIsPortrait([engine getVideoWidth], [engine getVideoHeight]);
     }
     return NO;
 }
@@ -380,7 +300,7 @@ static NSIndexPath *axs_hg999_currentVideoIndexPath(UICollectionView *collection
 
 // 把视频分页视口扩到整屏，同时记录原生高度供关闭时还原。
 static void axs_hg999_updateVideoListViewport(UIViewController *listController) {
-    SSTabBarController *tabController = axs_hg999_layoutRootTabBarController();
+    SSTabBarController *tabController = axs_hg999_rootTabBarController();
     if (!tabController || !listController.isViewLoaded ||
         ![listController.view respondsToSelector:@selector(bounds)]) {
         return;
@@ -388,14 +308,14 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
 
     UIViewController *activeFeedController = axs_hg999_homePortraitFeedController();
     UIViewController *feedController = activeFeedController ?:
-        axs_hg999_findVideoFeedController(tabController, 0);
+        axs_hg999_retainedHomeFeedController(tabController);
     if (!feedController ||
         !axs_hg999_isHomeFeedListController(listController, feedController)) {
         return;
     }
 
     UICollectionView *collectionView =
-        axs_hg999_findVideoCollectionView(listController.view, 0);
+        axs_hg999_videoCollectionForList(listController);
     if (!collectionView || !collectionView.superview) {
         return;
     }
@@ -406,7 +326,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
         return;
     }
     BOOL isActiveList = activeFeedController == feedController &&
-        axs_hg999_findActiveHomeFeedListController(feedController, 0) == listController;
+        axs_hg999_findActiveHomeFeedListController(feedController) == listController;
     BOOL fullscreenRequested =
         [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
         axs_hg999_isVideoFullscreenEnabled();
@@ -501,7 +421,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
             UIViewController *currentList = weakListController;
             UIViewController *feedController = axs_hg999_homePortraitFeedController();
             if (!currentCollection || !currentList ||
-                axs_hg999_findActiveHomeFeedListController(feedController, 0) != currentList) {
+                axs_hg999_findActiveHomeFeedListController(feedController) != currentList) {
                 return;
             }
             if (currentIndexPath.section < [currentCollection numberOfSections] &&
@@ -521,12 +441,12 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     UIViewController *listController = (UIViewController *)self;
-    SSTabBarController *root = axs_hg999_layoutRootTabBarController();
+    SSTabBarController *root = axs_hg999_rootTabBarController();
     if (root && axs_hg999_visibleShortVideoListForAdRefresh(root) == listController) {
         axs_hg999_refreshShortVideoAdSectionsIfNeeded(listController);
     }
     UIViewController *activeListController = axs_hg999_findActiveHomeFeedListController(
-        axs_hg999_homePortraitFeedController(), 0);
+        axs_hg999_homePortraitFeedController());
     if (activeListController == listController) {
         axs_hg999_refreshVideoFeedLayout();
     } else if (axs_hg999_activeEpisodeListController() == listController) {
@@ -571,6 +491,23 @@ static AxsHG999PlayerRenderAction axs_hg999_playerRenderAction(BOOL active, BOOL
     return active && bound ? AxsHG999PlayerRenderActionApply : AxsHG999PlayerRenderActionRestore;
 }
 
+@interface AxsHG999EpisodeCorner : NSObject
+@property (nonatomic, weak) UIImageView *view;
+@property (nonatomic, weak) UIView *parent;
+@property (nonatomic, assign) CGFloat nativeAlpha;
+@end
+
+@implementation AxsHG999EpisodeCorner
+@end
+
+@interface AxsHG999EpisodeGradient : NSObject
+@property (nonatomic, weak) CAGradientLayer *layer;
+@property (nonatomic, weak) CAGradientLayer *fadeMask;
+@end
+
+@implementation AxsHG999EpisodeGradient
+@end
+
 // 弱归属与可选几何快照分开：未挂载 surface 或尺寸已齐时也要接收播放器回调。
 @interface AxsHG999PlayerRenderGeometry : NSObject
 @property (nonatomic, weak) UIView *containerView;
@@ -580,6 +517,9 @@ static AxsHG999PlayerRenderAction axs_hg999_playerRenderAction(BOOL active, BOOL
 @property (nonatomic, assign) BOOL surfaceOnly;
 @property (nonatomic, assign) AxsHG999PlayerRects baseline;
 @property (nonatomic, assign) AxsHG999PlayerRects applied;
+@property (nonatomic, strong) AxsHG999EpisodeCorner *leftCorner;
+@property (nonatomic, strong) AxsHG999EpisodeCorner *rightCorner;
+@property (nonatomic, strong) AxsHG999EpisodeGradient *bottomGradient;
 @end
 
 @implementation AxsHG999PlayerRenderGeometry
@@ -618,7 +558,7 @@ static BOOL axs_hg999_playerRenderSelectorsAvailable(id player) {
         [player respondsToSelector:@selector(updatePlayerLayout)];
 }
 
-static BOOL axs_hg999_readPlayerRects(id player,
+static BOOL axs_hg999_readPlayerRects(FQVPlayer *player,
                                       UIView *mediaContainer,
                                       UIView *containerView,
                                       UIView *renderView,
@@ -627,10 +567,8 @@ static BOOL axs_hg999_readPlayerRects(id player,
         !mediaContainer || !containerView || !renderView) {
         return NO;
     }
-    rects->playerCache =
-        ((CGRect (*)(id, SEL))objc_msgSend)(player, @selector(playerViewFrame));
-    rects->containerCache =
-        ((CGRect (*)(id, SEL))objc_msgSend)(player, @selector(containerViewFrame));
+    rects->playerCache = player.playerViewFrame;
+    rects->containerCache = player.containerViewFrame;
     rects->containerFrame = containerView.frame;
     rects->renderFrame = renderView.frame;
     rects->mediaContainerFrame = mediaContainer.frame;
@@ -638,21 +576,17 @@ static BOOL axs_hg999_readPlayerRects(id player,
     return YES;
 }
 
-static void axs_hg999_writePlayerCaches(id player, AxsHG999PlayerRects rects) {
+static void axs_hg999_writePlayerCaches(FQVPlayer *player, AxsHG999PlayerRects rects) {
     if (!axs_hg999_playerCacheSelectorsAvailable(player)) {
         return;
     }
-    CGRect currentPlayerCache =
-        ((CGRect (*)(id, SEL))objc_msgSend)(player, @selector(playerViewFrame));
-    CGRect currentContainerCache =
-        ((CGRect (*)(id, SEL))objc_msgSend)(player, @selector(containerViewFrame));
+    CGRect currentPlayerCache = player.playerViewFrame;
+    CGRect currentContainerCache = player.containerViewFrame;
     if (!CGRectEqualToRect(currentPlayerCache, rects.playerCache)) {
-        ((void (*)(id, SEL, CGRect))objc_msgSend)(
-            player, @selector(setPlayerViewFrame:), rects.playerCache);
+        player.playerViewFrame = rects.playerCache;
     }
     if (!CGRectEqualToRect(currentContainerCache, rects.containerCache)) {
-        ((void (*)(id, SEL, CGRect))objc_msgSend)(
-            player, @selector(setContainerViewFrame:), rects.containerCache);
+        player.containerViewFrame = rects.containerCache;
     }
 }
 
@@ -660,13 +594,30 @@ static CGRect axs_hg999_fullscreenRenderRect(CGRect cellBounds) {
     return CGRectMake(0.0, 0.0, cellBounds.size.width, cellBounds.size.height);
 }
 
-static id axs_hg999_objectForSelector(id object, SEL selector) {
-    return [object respondsToSelector:selector]
-        ? ((id (*)(id, SEL))objc_msgSend)(object, selector) : nil;
+static FQVPlayer *axs_hg999_cellPlayer(UIView *view) {
+    FQVShortVideoPlayerCellView *cell = (FQVShortVideoPlayerCellView *)view;
+    FQVPlayer *player = [cell respondsToSelector:@selector(vPlayer)] ? cell.vPlayer : nil;
+    return [player isKindOfClass:objc_lookUpClass("FQVPlayer")] ? player : nil;
 }
 
-static UIView *axs_hg999_renderViewForSelector(UIView *view, SEL selector) {
-    return axs_hg999_objectForSelector(view, selector);
+static UIView *axs_hg999_cellMediaContainer(UIView *view) {
+    FQVShortVideoPlayerCellView *cell = (FQVShortVideoPlayerCellView *)view;
+    return [cell respondsToSelector:@selector(playerSuperView)] ? cell.playerSuperView : nil;
+}
+
+static FQVShortVideoVPlayerControlView *axs_hg999_cellControls(UIView *view) {
+    FQVShortVideoPlayerCellView *cell = (FQVShortVideoPlayerCellView *)view;
+    return [cell respondsToSelector:@selector(vPlayerControlView)] ? cell.vPlayerControlView : nil;
+}
+
+static UIView *axs_hg999_playerSurface(UIView *view) {
+    FQVPlayer *player = (FQVPlayer *)view;
+    return [player respondsToSelector:@selector(playerView)] ? player.playerView : nil;
+}
+
+static UIView *axs_hg999_playerContainer(UIView *view) {
+    FQVPlayer *player = (FQVPlayer *)view;
+    return [player respondsToSelector:@selector(playerViewContainerView)] ? player.playerViewContainerView : nil;
 }
 
 static BOOL axs_hg999_playerBelongsToCell(UIView *cellView, UIView *mediaContainer,
@@ -689,8 +640,8 @@ static BOOL axs_hg999_playerRenderBindingMatches(AxsHG999PlayerRenderBinding *bi
     UIView *mediaContainer = binding.mediaContainer;
     return axs_hg999_playerBelongsToCell(owner, mediaContainer, playerView) &&
         mediaContainer.superview == binding.mediaSuperview &&
-        axs_hg999_renderViewForSelector(owner, @selector(vPlayer)) == playerView &&
-        axs_hg999_renderViewForSelector(owner, @selector(playerSuperView)) == mediaContainer;
+        axs_hg999_cellPlayer(owner) == playerView &&
+        axs_hg999_cellMediaContainer(owner) == mediaContainer;
 }
 
 static AxsHG999PlayerRenderBinding *axs_hg999_bindPlayerRender(
@@ -737,6 +688,48 @@ static void axs_hg999_restorePlayerRenderFrame(UIView *view, CGRect baseline, CG
     }
 }
 
+static UIImageView *axs_hg999_episodeCorner(FQVShortVideoPlayerCellView *cell, BOOL right) {
+    if (right) {
+        return [cell respondsToSelector:@selector(rightBottomCorRadiusImageView)]
+            ? cell.rightBottomCorRadiusImageView : nil;
+    }
+    return [cell respondsToSelector:@selector(leftBottomCorRadiusImageView)]
+        ? cell.leftBottomCorRadiusImageView : nil;
+}
+
+static FQVShortVideoGradientLayerView *axs_hg999_episodeBottomGradient(
+    FQVShortVideoPlayerCellView *cell) {
+    FQVShortVideoVPlayerControlView *control = axs_hg999_cellControls(cell);
+    if (![control isKindOfClass:objc_lookUpClass("FQVShortVideoVPlayerControlView")] ||
+        control.superview != cell || ![control respondsToSelector:@selector(bottomGradientView)]) {
+        return nil;
+    }
+    FQVShortVideoGradientLayerView *view = control.bottomGradientView;
+    return [view isKindOfClass:objc_lookUpClass("FQVShortVideoGradientLayerView")] &&
+        view.superview == control && [view respondsToSelector:@selector(gradientLayer)] ? view : nil;
+}
+
+static void axs_hg999_restoreEpisodeCorner(AxsHG999EpisodeCorner *state, UIImageView *view) {
+    if (state && view && view == state.view && view.superview == state.parent && view.alpha == 0.0) {
+        view.alpha = state.nativeAlpha;
+    }
+}
+
+static void axs_hg999_restoreEpisodeGradient(AxsHG999EpisodeGradient *state) {
+    CAGradientLayer *layer = state.layer;
+    CAGradientLayer *mask = state.fadeMask;
+    if (!mask || layer.mask != mask) {
+        return;
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    @try {
+        layer.mask = nil;
+    } @finally {
+        [CATransaction commit];
+    }
+}
+
 static BOOL axs_hg999_canRestoreEpisodeSurface(BOOL ownsBinding,
                                                    BOOL surfaceOnly,
                                                    BOOL sameRenderer,
@@ -747,9 +740,25 @@ static BOOL axs_hg999_canRestoreEpisodeSurface(BOOL ownsBinding,
 static void axs_hg999_restoreEpisodeRenderGeometry(AxsHG999PlayerRenderBinding *binding,
                                                      AxsHG999PlayerRenderGeometry *state) {
     UIView *playerView = binding.player;
-    UIView *renderView = axs_hg999_renderViewForSelector(playerView, @selector(playerView));
+    UIView *renderView = axs_hg999_playerSurface(playerView);
     BOOL ownsBinding = playerView &&
         axs_hg999_playerRenderBinding(playerView) == binding;
+    FQVShortVideoPlayerCellView *cell = (FQVShortVideoPlayerCellView *)binding.owner;
+    if (cell && axs_hg999_playerRenderBinding(cell) == binding) {
+        [UIView performWithoutAnimation:^{
+            // 只恢复 getter 仍指向、且还挂在这个 cell 下的装饰。
+            UIImageView *left = axs_hg999_episodeCorner(cell, NO);
+            UIImageView *right = axs_hg999_episodeCorner(cell, YES);
+            if ([left isDescendantOfView:cell]) {
+                axs_hg999_restoreEpisodeCorner(state.leftCorner, left);
+            }
+            if ([right isDescendantOfView:cell]) {
+                axs_hg999_restoreEpisodeCorner(state.rightCorner, right);
+            }
+        }];
+    }
+    // 即使控件已换绑，也只拆仍挂在旧图层上的插件遮罩。
+    axs_hg999_restoreEpisodeGradient(state.bottomGradient);
     BOOL sameRenderer = renderView && renderView == state.renderView;
     BOOL sameSuperview = state.renderSuperview == playerView &&
         renderView.superview == state.renderSuperview;
@@ -765,11 +774,14 @@ static void axs_hg999_restorePlayerRenderGeometry(AxsHG999PlayerRenderBinding *b
     binding.geometry = nil;
     UIView *owner = binding.owner;
     UIView *playerView = binding.player;
-    if (!state || !playerView || axs_hg999_playerRenderBinding(playerView) != binding) {
+    if (!state) {
         return;
     }
     if (state.surfaceOnly) {
         axs_hg999_restoreEpisodeRenderGeometry(binding, state);
+        return;
+    }
+    if (!playerView || axs_hg999_playerRenderBinding(playerView) != binding) {
         return;
     }
 
@@ -777,15 +789,14 @@ static void axs_hg999_restorePlayerRenderGeometry(AxsHG999PlayerRenderBinding *b
     // owner已释放或media parent变化时，跳过不再归属旧cell的UIView frame。
     if (axs_hg999_playerCacheSelectorsAvailable(playerView)) {
         AxsHG999PlayerRects restored = state.baseline;
-        CGRect playerCache =
-            ((CGRect (*)(id, SEL))objc_msgSend)(playerView, @selector(playerViewFrame));
-        CGRect containerCache =
-            ((CGRect (*)(id, SEL))objc_msgSend)(playerView, @selector(containerViewFrame));
+        FQVPlayer *player = (FQVPlayer *)playerView;
+        CGRect playerCache = player.playerViewFrame;
+        CGRect containerCache = player.containerViewFrame;
         restored.playerCache = axs_hg999_originalPlayerRect(
             state.baseline.playerCache, state.applied.playerCache, playerCache);
         restored.containerCache = axs_hg999_originalPlayerRect(
             state.baseline.containerCache, state.applied.containerCache, containerCache);
-        axs_hg999_writePlayerCaches(playerView, restored);
+        axs_hg999_writePlayerCaches(player, restored);
     }
     if (!owner || axs_hg999_playerRenderBinding(owner) != binding ||
         !axs_hg999_playerRenderBindingMatches(binding)) {
@@ -803,14 +814,14 @@ static void axs_hg999_restorePlayerRenderGeometry(AxsHG999PlayerRenderBinding *b
     if (!axs_hg999_playerRenderBindingMatches(binding)) {
         return;
     }
-    UIView *containerView = axs_hg999_renderViewForSelector(playerView, @selector(playerViewContainerView));
-    UIView *renderView = axs_hg999_renderViewForSelector(playerView, @selector(playerView));
+    UIView *containerView = axs_hg999_playerContainer(playerView);
+    UIView *renderView = axs_hg999_playerSurface(playerView);
     if (axs_hg999_playerRenderSurfaceMatches(state, containerView, renderView)) {
         axs_hg999_restorePlayerRenderFrame(containerView, state.baseline.containerFrame,
                                          state.applied.containerFrame);
         if (axs_hg999_playerRenderBindingMatches(binding) &&
             axs_hg999_playerRenderSurfaceMatches(state, containerView, renderView) &&
-            axs_hg999_renderViewForSelector(playerView, @selector(playerView)) == renderView) {
+            axs_hg999_playerSurface(playerView) == renderView) {
             axs_hg999_restorePlayerRenderFrame(renderView, state.baseline.renderFrame,
                                              state.applied.renderFrame);
         }
@@ -839,7 +850,7 @@ static void axs_hg999_retirePlayerRenderBinding(AxsHG999PlayerRenderBinding *bin
     @try {
         // 在撤销双向关联前恢复，恢复函数据此确认快照仍由原cell/player持有；
         // 若parent已改变，它仍能恢复自己写入的cache，但不会回放旧子树frame。
-        if (ownsPlayer) {
+        if (ownsPlayer || (ownsCell && binding.geometry.surfaceOnly)) {
             axs_hg999_restorePlayerRenderGeometry(binding);
         }
         if (!keepRecyclingBinding) {
@@ -876,14 +887,13 @@ static void axs_hg999_applyBoundPlayerRenderGeometry(
     }
 
     // owner/player 弱绑定已安装；surface 可能尚未出现，不能在这里丢掉晚布局通知。
-    UIView *containerView = axs_hg999_renderViewForSelector(
-        playerView, @selector(playerViewContainerView));
-    UIView *renderView = axs_hg999_renderViewForSelector(playerView, @selector(playerView));
+    UIView *containerView = axs_hg999_playerContainer(playerView);
+    UIView *renderView = axs_hg999_playerSurface(playerView);
     if (!containerView || !renderView) {
         return;
     }
     AxsHG999PlayerRects current = {};
-    if (!axs_hg999_readPlayerRects(playerView, mediaContainer, containerView,
+    if (!axs_hg999_readPlayerRects((FQVPlayer *)playerView, mediaContainer, containerView,
                                    renderView, &current)) {
         return;
     }
@@ -949,22 +959,22 @@ static void axs_hg999_applyBoundPlayerRenderGeometry(
     // 先发布弱闸，避免 setter、updatePlayerLayout 或 UIKit 回调重入时创建第二份快照。
     mediaContainer.frame = cellView.bounds;
     playerView.frame = mediaContainer.bounds;
-    axs_hg999_writePlayerCaches(playerView, target);
+    axs_hg999_writePlayerCaches((FQVPlayer *)playerView, target);
     // cell事件需要先通知原生FQVPlayer；post-layout事件已执行过%orig，
     // 此时再调用会重复进入同一原生布局链，且其后帧写入更难形成闭合顺序。
     if (!playerLayoutCompleted) {
-        ((void (*)(id, SEL))objc_msgSend)(playerView, @selector(updatePlayerLayout));
+        [(FQVPlayer *)playerView updatePlayerLayout];
     }
     if (!axs_hg999_playerRenderBindingMatches(binding) ||
-        axs_hg999_renderViewForSelector(playerView, @selector(playerViewContainerView)) != containerView ||
-        axs_hg999_renderViewForSelector(playerView, @selector(playerView)) != renderView) {
+        axs_hg999_playerContainer(playerView) != containerView ||
+        axs_hg999_playerSurface(playerView) != renderView) {
         return;
     }
     containerView.frame = targetFrame;
     [containerView setNeedsLayout];
     [containerView layoutIfNeeded];
     if (axs_hg999_playerRenderBindingMatches(binding) &&
-        axs_hg999_renderViewForSelector(playerView, @selector(playerView)) == renderView) {
+        axs_hg999_playerSurface(playerView) == renderView) {
         [renderView setNeedsLayout];
         [renderView layoutIfNeeded];
     }
@@ -978,7 +988,7 @@ static void axs_hg999_applyBoundPlayerRenderGeometry(
     if (rendererFrameOwned &&
         !CGRectEqualToRect(currentRenderFrame, targetFrame) &&
         axs_hg999_playerRenderBindingMatches(binding) &&
-        axs_hg999_renderViewForSelector(playerView, @selector(playerView)) == renderView) {
+        axs_hg999_playerSurface(playerView) == renderView) {
         renderView.frame = targetFrame;
         [renderView setNeedsLayout];
         [renderView layoutIfNeeded];
@@ -986,9 +996,9 @@ static void axs_hg999_applyBoundPlayerRenderGeometry(
 
     AxsHG999PlayerRects applied = {};
     if (axs_hg999_playerRenderBindingMatches(binding) &&
-        axs_hg999_renderViewForSelector(playerView, @selector(playerViewContainerView)) == containerView &&
-        axs_hg999_renderViewForSelector(playerView, @selector(playerView)) == renderView &&
-        axs_hg999_readPlayerRects(playerView, mediaContainer, containerView, renderView, &applied)) {
+        axs_hg999_playerContainer(playerView) == containerView &&
+        axs_hg999_playerSurface(playerView) == renderView &&
+        axs_hg999_readPlayerRects((FQVPlayer *)playerView, mediaContainer, containerView, renderView, &applied)) {
         state.applied = applied;
     }
 }
@@ -1000,7 +1010,7 @@ static BOOL axs_hg999_isActiveEpisodeCell(UIView *cellView) {
         return NO;
     }
     // 原生导航和当前分集模型决定归属，控件可能尚未装好或使用不同样式。
-    SSTabBarController *root = axs_hg999_layoutRootTabBarController();
+    SSTabBarController *root = axs_hg999_rootTabBarController();
     UIViewController *list = axs_hg999_rootNavigationHost(root);
     Class listClass = objc_getClass("FQVShortVideoListViewController");
     if (!listClass || ![list isKindOfClass:listClass] ||
@@ -1008,18 +1018,16 @@ static BOOL axs_hg999_isActiveEpisodeCell(UIView *cellView) {
         ![cellView isDescendantOfView:list.view]) {
         return NO;
     }
-    id context = axs_hg999_objectForSelector(cellView, NSSelectorFromString(@"listVCContext"));
-    id listPlayer = axs_hg999_objectForSelector(list, NSSelectorFromString(@"listPlayer"));
-    id model = axs_hg999_objectForSelector(cellView, @selector(model));
-    SEL isEpisodeModelSelector = NSSelectorFromString(@"isEpisodeModel");
-    SEL fullScreen = NSSelectorFromString(@"isFullScreen");
+    FQVShortVideoPlayerCellView *cell = (FQVShortVideoPlayerCellView *)cellView;
+    id context = [cell respondsToSelector:@selector(listVCContext)] ? cell.listVCContext : nil;
+    FQVShortVideoListPlayer *listPlayer = axs_hg999_listPlayerForController(list);
+    FQVShortVideoDataModel *model = [cell respondsToSelector:@selector(model)] ? cell.model : nil;
     return context && context == listPlayer &&
-        axs_hg999_objectForSelector(context, @selector(viewController)) == list &&
-        model && [model respondsToSelector:isEpisodeModelSelector] &&
-        ((BOOL (*)(id, SEL))objc_msgSend)(model, isEpisodeModelSelector) &&
-        model == axs_hg999_objectForSelector(context, NSSelectorFromString(@"currentVideoDataModel")) &&
-        [context respondsToSelector:fullScreen] &&
-        !((BOOL (*)(id, SEL))objc_msgSend)(context, fullScreen) &&
+        [model isKindOfClass:objc_lookUpClass("FQVShortVideoDataModel")] &&
+        [model respondsToSelector:@selector(isEpisodeModel)] && [model isEpisodeModel] &&
+        [listPlayer respondsToSelector:@selector(currentVideoDataModel)] &&
+        model == listPlayer.currentVideoDataModel &&
+        [listPlayer respondsToSelector:@selector(isFullScreen)] && ![listPlayer isFullScreen] &&
         axs_hg999_videoModelIsPortrait(model);
 }
 
@@ -1034,8 +1042,8 @@ static UIView *axs_hg999_mountedEpisodeCellForPlayer(UIView *playerView) {
     for (UIView *ancestor = mediaContainer.superview; ancestor && ancestor != window;
          ancestor = ancestor.superview) {
         if ([ancestor isKindOfClass:cellClass]) {
-            return axs_hg999_renderViewForSelector(ancestor, @selector(vPlayer)) == playerView &&
-                axs_hg999_renderViewForSelector(ancestor, @selector(playerSuperView)) == mediaContainer &&
+            return axs_hg999_cellPlayer(ancestor) == playerView &&
+                axs_hg999_cellMediaContainer(ancestor) == mediaContainer &&
                 axs_hg999_isActiveEpisodeCell(ancestor) ? ancestor : nil;
         }
     }
@@ -1059,10 +1067,83 @@ static CGRect axs_hg999_episodeSurfaceRect(CGRect native, CGRect viewport) {
     return native;
 }
 
+static BOOL axs_hg999_episodeCornerAtOldEdge(CGRect box, CGRect native, BOOL right) {
+    return box.size.width > 0.0 && box.size.height > 0.0 &&
+        box.size.width < native.size.width && box.size.height < native.size.height &&
+        fabs(CGRectGetMaxY(box) - CGRectGetMaxY(native)) <= 0.5 &&
+        fabs((box.origin.x - native.origin.x) +
+             (right ? box.size.width - native.size.width : 0.0)) <= 0.5;
+}
+
+static BOOL axs_hg999_episodeGradientAtOldEdge(CGRect box, CGRect native, CGRect target) {
+    return box.size.height > 0.0 && CGRectGetMaxY(target) > CGRectGetMaxY(native) + 0.5 &&
+        fabs(box.origin.x - native.origin.x) <= 0.5 && fabs(box.size.width - native.size.width) <= 0.5 &&
+        fabs(CGRectGetMaxY(box) - CGRectGetMaxY(native)) <= 0.5;
+}
+
+static AxsHG999EpisodeCorner *axs_hg999_reconcileEpisodeCorner(
+    AxsHG999EpisodeCorner *state, UIImageView *view, UIView *player, CGRect native, BOOL right) {
+    if (![view isKindOfClass:[UIImageView class]] || view.userInteractionEnabled ||
+        ![view isDescendantOfView:player] || !axs_hg999_episodeCornerAtOldEdge(
+            [view convertRect:view.bounds toView:player], native, right)) {
+        axs_hg999_restoreEpisodeCorner(state, view);
+        return nil;
+    }
+    if (state.view != view || state.parent != view.superview) {
+        state = nil;
+    }
+    if (view.alpha > 0.0) {
+        state = state ?: [AxsHG999EpisodeCorner new];
+        state.view = view;
+        state.parent = view.superview;
+        state.nativeAlpha = view.alpha;
+        view.alpha = 0.0;
+    }
+    return state;
+}
+
+static AxsHG999EpisodeGradient *axs_hg999_reconcileEpisodeGradient(
+    AxsHG999EpisodeGradient *state, FQVShortVideoGradientLayerView *view,
+    UIView *player, CGRect native, CGRect target) {
+    CAGradientLayer *layer = view.gradientLayer;
+    if (![layer isKindOfClass:[CAGradientLayer class]] || layer != view.layer ||
+        !axs_hg999_episodeGradientAtOldEdge([view convertRect:view.bounds toView:player], native, target)) {
+        axs_hg999_restoreEpisodeGradient(state);
+        return nil;
+    }
+    CAGradientLayer *mask = state.fadeMask;
+    if (state.layer != layer || !mask || layer.mask != mask) {
+        axs_hg999_restoreEpisodeGradient(state);
+        if (layer.mask) return nil;
+        mask = [CAGradientLayer layer];
+        id opaque = (__bridge id)[UIColor blackColor].CGColor;
+        id clear = (__bridge id)[UIColor clearColor].CGColor;
+        mask.colors = @[opaque, opaque, clear];
+        mask.locations = @[@0.0, @0.82, @1.0];
+        mask.startPoint = (CGPoint){0.5, 0.0};
+        mask.endPoint = (CGPoint){0.5, 1.0};
+        state = [AxsHG999EpisodeGradient new];
+        state.layer = layer;
+        state.fadeMask = mask;
+    }
+    if (layer.mask != mask || !CGRectEqualToRect(mask.frame, layer.bounds)) {
+        // 只淡出旧边界，保留原生渐变与触控几何。
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        @try {
+            mask.frame = layer.bounds;
+            layer.mask = mask;
+        } @finally {
+            [CATransaction commit];
+        }
+    }
+    return state;
+}
+
 static void axs_hg999_applyEpisodeRenderGeometry(AxsHG999PlayerRenderBinding *binding) {
     UIView *cellView = binding.owner;
     UIView *playerView = binding.player;
-    UIView *renderView = axs_hg999_renderViewForSelector(playerView, @selector(playerView));
+    UIView *renderView = axs_hg999_playerSurface(playerView);
     Class renderClass = objc_getClass("TTPlayerView");
     if (!axs_hg999_playerRenderBindingMatches(binding) || !renderClass ||
         ![renderView isKindOfClass:renderClass] || renderView.superview != playerView ||
@@ -1099,13 +1180,20 @@ static void axs_hg999_applyEpisodeRenderGeometry(AxsHG999PlayerRenderBinding *bi
     written.renderFrame = target;
     state.baseline = saved;
     state.applied = written;
-    if (!CGRectEqualToRect(current, target)) {
-        // 不把补齐的视频面加入转场动画，也不在原生布局回调内同步布局子树。
-        [UIView performWithoutAnimation:^{
+    FQVShortVideoPlayerCellView *cell = (FQVShortVideoPlayerCellView *)cellView;
+    // 与分集 surface 同一事务；不搬动选集栏或进度条，不强制子树布局。
+    [UIView performWithoutAnimation:^{
+        if (!CGRectEqualToRect(current, target)) {
             renderView.frame = target;
-        }];
-        [renderView setNeedsLayout];
-    }
+            [renderView setNeedsLayout];
+        }
+        state.leftCorner = axs_hg999_reconcileEpisodeCorner(state.leftCorner,
+            axs_hg999_episodeCorner(cell, NO), playerView, baseline, NO);
+        state.rightCorner = axs_hg999_reconcileEpisodeCorner(state.rightCorner,
+            axs_hg999_episodeCorner(cell, YES), playerView, baseline, YES);
+        state.bottomGradient = axs_hg999_reconcileEpisodeGradient(state.bottomGradient,
+            axs_hg999_episodeBottomGradient(cell), playerView, baseline, target);
+    }];
 }
 
 static UIViewController *axs_hg999_fullscreenHomeListForCell(UIView *cellView) {
@@ -1114,7 +1202,7 @@ static UIViewController *axs_hg999_fullscreenHomeListForCell(UIView *cellView) {
         return nil;
     }
     UIViewController *listController = axs_hg999_findActiveHomeFeedListController(
-        axs_hg999_homePortraitFeedController(), 0);
+        axs_hg999_homePortraitFeedController());
     if (!listController.isViewLoaded || ![cellView isDescendantOfView:listController.view] ||
         !axs_hg999_videoPlayerCellIsPortrait(cellView)) {
         return nil;
@@ -1128,8 +1216,8 @@ static void axs_hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRes
     if (!cellView) {
         return;
     }
-    UIView *playerView = axs_hg999_renderViewForSelector(cellView, @selector(vPlayer));
-    UIView *mediaContainer = axs_hg999_renderViewForSelector(cellView, @selector(playerSuperView));
+    UIView *playerView = axs_hg999_cellPlayer(cellView);
+    UIView *mediaContainer = axs_hg999_cellMediaContainer(cellView);
     AxsHG999PlayerRenderBinding *binding = axs_hg999_playerRenderBinding(cellView);
     AxsHG999PlayerRenderBinding *playerBinding = axs_hg999_playerRenderBinding(playerView);
     AxsHG999PlayerRenderBinding *guard = axs_hg999_playerRenderGuard(cellView);
@@ -1374,7 +1462,7 @@ static void axs_hg999_reconcilePlayerCellLayout(UIView *cellView) {
         axs_hg999_restoreCellControlGeometry(cellView);
         return;
     }
-    UIView *controlView = axs_hg999_renderViewForSelector(cellView, @selector(vPlayerControlView));
+    UIView *controlView = axs_hg999_cellControls(cellView);
     if (!controlView || ![controlView isDescendantOfView:cellView]) {
         axs_hg999_restoreCellControlGeometry(cellView);
         return;
@@ -1427,59 +1515,39 @@ static void axs_hg999_reconcilePlayerCellPresentation(UIView *cellView, BOOL mod
 
 %end
 
+static UIViewController *axs_hg999_listOwningSection(IGListSectionController *section) {
+    id context = [section respondsToSelector:@selector(collectionContext)] ? section.collectionContext : nil;
+    IGListAdapter *adapter = [context isKindOfClass:objc_lookUpClass("IGListAdapter")] ? context : nil;
+    UIViewController *list = [adapter respondsToSelector:@selector(viewController)] ? adapter.viewController : nil;
+    return [list isKindOfClass:objc_lookUpClass("FQVShortVideoListViewController")] ? list : nil;
+}
+
 static BOOL axs_hg999_isShortVideoAdInsertPage(FQVShortVideoListPageSectionController *section) {
-    if (!section || !axs_hg999_isShortVideoAdFilterEnabled()) {
+    if (!axs_hg999_isShortVideoAdFilterEnabled() || !axs_hg999_listOwningSection(section) ||
+        ![section respondsToSelector:@selector(model)]) {
         return NO;
     }
-
-    Class pageModelClass = objc_getClass("FQVShortVideoListPageModel");
-    SEL modelSelector = NSSelectorFromString(@"model");
-    if (!pageModelClass || ![(id)section respondsToSelector:modelSelector]) {
+    FQVShortVideoListPageModel *pageModel = [section model];
+    if (![pageModel isKindOfClass:objc_lookUpClass("FQVShortVideoListPageModel")] ||
+        ![pageModel respondsToSelector:@selector(isInsertPageModel)] || ![pageModel isInsertPageModel] ||
+        ![pageModel respondsToSelector:@selector(getInsertModel)]) {
         return NO;
     }
-    id pageModel = ((id (*)(id, SEL))objc_msgSend)((id)section, modelSelector);
-    SEL collectionContextSelector = NSSelectorFromString(@"collectionContext");
-    id collectionContext = [(id)section respondsToSelector:collectionContextSelector]
-        ? ((id (*)(id, SEL))objc_msgSend)((id)section, collectionContextSelector) : nil;
-    UIViewController *listController = collectionContext
-        ? ((id (*)(id, SEL))objc_msgSend)(collectionContext, @selector(viewController)) : nil;
-    Class listClass = objc_getClass("FQVShortVideoListViewController");
-    if (![pageModel isKindOfClass:pageModelClass] || !listClass ||
-        ![listController isKindOfClass:listClass]) {
+    SSShortVideoInsertModel *insert = [pageModel getInsertModel];
+    if (![insert isKindOfClass:objc_lookUpClass("SSShortVideoInsertModel")] ||
+        ![insert respondsToSelector:@selector(materielData)]) {
         return NO;
     }
-
-    SEL isInsertSelector = NSSelectorFromString(@"isInsertPageModel");
-    SEL getInsertSelector = NSSelectorFromString(@"getInsertModel");
-    if (![pageModel respondsToSelector:isInsertSelector] ||
-        !((BOOL (*)(id, SEL))objc_msgSend)(pageModel, isInsertSelector) ||
-        ![pageModel respondsToSelector:getInsertSelector]) {
-        return NO;
-    }
-
-    id insertModel = ((id (*)(id, SEL))objc_msgSend)(pageModel, getInsertSelector);
-    Class insertClass = objc_getClass("SSShortVideoInsertModel");
-    Class materielClass = objc_getClass("BDADShortVideoAdMaterielData");
-    SEL materielSelector = NSSelectorFromString(@"materielData");
-    if (!insertClass || !materielClass || ![insertModel isKindOfClass:insertClass] ||
-        ![insertModel respondsToSelector:materielSelector]) {
-        return NO;
-    }
-
-    id materiel = ((id (*)(id, SEL))objc_msgSend)(insertModel, materielSelector);
-    SEL emptySelector = NSSelectorFromString(@"isEmpty");
-    if (![materiel isKindOfClass:materielClass] ||
-        ![materiel respondsToSelector:emptySelector]) {
-        return NO;
-    }
-    return !((BOOL (*)(id, SEL))objc_msgSend)(materiel, emptySelector);
+    BDADShortVideoAdMaterielData *material = [insert materielData];
+    return [material isKindOfClass:objc_lookUpClass("BDADShortVideoAdMaterielData")] &&
+        [material respondsToSelector:@selector(isEmpty)] && ![material isEmpty];
 }
 
 // IGList 以 collectionContext 的容器大小作为视频分页高度；跟随整屏视口重算。
 %hook FQVShortVideoListPageSectionController
 
-- (NSInteger)numberOfItems {
-    NSInteger originalCount = %orig;
+- (long long)numberOfItems {
+    long long originalCount = %orig;
     return axs_hg999_isShortVideoAdInsertPage(self) ? 0 : originalCount;
 }
 
@@ -1487,19 +1555,13 @@ static BOOL axs_hg999_isShortVideoAdInsertPage(FQVShortVideoListPageSectionContr
 
 %hook FQVShortVideoSectionController
 
-- (CGSize)sizeForItemAtIndex:(NSInteger)index {
+- (CGSize)sizeForItemAtIndex:(long long)index {
     CGSize originalSize = %orig;
-    id collectionContext =
-        ((id (*)(id, SEL))objc_msgSend)(self, @selector(collectionContext));
-    UIViewController *listController = collectionContext
-        ? ((id (*)(id, SEL))objc_msgSend)(collectionContext, @selector(viewController))
-        : nil;
+    UIViewController *listController = axs_hg999_listOwningSection(self);
     UIViewController *feedController = axs_hg999_homePortraitFeedController();
-    SEL modelSelector = NSSelectorFromString(@"model");
-    id dataModel = [(id)self respondsToSelector:modelSelector]
-        ? ((id (*)(id, SEL))objc_msgSend)((id)self, modelSelector) : nil;
+    FQVShortVideoDataModel *dataModel = [self respondsToSelector:@selector(model)] ? [self model] : nil;
     if (!listController || !feedController ||
-        axs_hg999_findActiveHomeFeedListController(feedController, 0) != listController ||
+        axs_hg999_findActiveHomeFeedListController(feedController) != listController ||
         !axs_hg999_videoModelIsPortrait(dataModel) ||
         ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
         !axs_hg999_isVideoFullscreenEnabled()) {
@@ -1513,32 +1575,24 @@ static BOOL axs_hg999_isShortVideoAdInsertPage(FQVShortVideoListPageSectionContr
 
 %end
 
-// 只恢复当前 collection 可见的播放器 cell；横屏或未知方向由协调器保持原生几何。
-static void axs_hg999_reconcileVisiblePlayerCell(UIView *view, Class playerCellClass) {
-    if (!view) {
-        return;
-    }
-    if ([view isKindOfClass:playerCellClass]) {
-        axs_hg999_reconcilePlayerCellLayout(view);
-        return;
-    }
-    for (UIView *child in view.subviews) {
-        axs_hg999_reconcileVisiblePlayerCell(child, playerCellClass);
-    }
-}
-
+// 由原生模型回指可见播放器；已换绑或没有相应 getter 的 cell 保持原生。
 static void axs_hg999_refreshVisiblePlayerRenderCells(UIViewController *listController) {
-    if (!listController.isViewLoaded) {
-        return;
-    }
-    UICollectionView *collectionView =
-        axs_hg999_findVideoCollectionView(listController.view, 0);
+    UICollectionView *collectionView = axs_hg999_videoCollectionForList(listController);
+    Class outerClass = objc_lookUpClass("FQVShortVideoCell");
+    Class modelClass = objc_lookUpClass("FQVShortVideoDataModel");
     Class playerCellClass = objc_getClass("FQVShortVideoPlayerCellView");
-    if (!collectionView || !playerCellClass) {
+    if (!collectionView || !outerClass || !modelClass || !playerCellClass) {
         return;
     }
-    for (UICollectionViewCell *cell in collectionView.visibleCells) {
-        axs_hg999_reconcileVisiblePlayerCell(cell, playerCellClass);
+    for (FQVShortVideoCell *outer in collectionView.visibleCells) {
+        if (![outer isKindOfClass:outerClass] || ![outer respondsToSelector:@selector(model)]) continue;
+        FQVShortVideoDataModel *model = outer.model;
+        if (![model isKindOfClass:modelClass] || ![model respondsToSelector:@selector(cellView)]) continue;
+        FQVShortVideoPlayerCellView *cell = model.cellView;
+        if ([cell isKindOfClass:playerCellClass] && [cell isDescendantOfView:outer] &&
+            [cell respondsToSelector:@selector(model)] && cell.model == model) {
+            axs_hg999_reconcilePlayerCellLayout(cell);
+        }
     }
 }
 
@@ -1546,14 +1600,23 @@ static BOOL axs_hg999_reloadShortVideoAdSectionsInList(UIViewController *listCon
     if (!listController.isViewLoaded) {
         return NO;
     }
-    UICollectionView *collection =
-        axs_hg999_findVideoCollectionView(listController.view, 0);
-    id adapter = collection.dataSource;
-    SEL reloadSelector = NSSelectorFromString(@"reloadDataWithCompletion:");
-    if (![adapter respondsToSelector:reloadSelector]) {
+    UICollectionView *collection = axs_hg999_videoCollectionForList(listController);
+    FQVShortVideoListPlayer *player = axs_hg999_listPlayerForController(listController);
+    FQVShortVideoListVCScrollComponent *scroll =
+        [player respondsToSelector:@selector(scrollComponent)] ? player.scrollComponent : nil;
+    if (![scroll isKindOfClass:objc_lookUpClass("FQVShortVideoListVCScrollComponent")] ||
+        ![scroll respondsToSelector:@selector(collectionView)] || !collection ||
+        scroll.collectionView != collection || ![scroll respondsToSelector:@selector(listAdapter)]) {
         return NO;
     }
-    ((void (*)(id, SEL, id))objc_msgSend)(adapter, reloadSelector, nil);
+    IGListAdapter *adapter = scroll.listAdapter;
+    if (![adapter isKindOfClass:objc_lookUpClass("IGListAdapter")] ||
+        ![adapter respondsToSelector:@selector(viewController)] || adapter.viewController != listController ||
+        ![adapter respondsToSelector:@selector(collectionView)] || [adapter collectionView] != collection ||
+        ![adapter respondsToSelector:@selector(reloadDataWithCompletion:)]) {
+        return NO;
+    }
+    [adapter reloadDataWithCompletion:nil];
     return YES;
 }
 
@@ -1657,7 +1720,7 @@ static UIViewController *axs_hg999_visibleShortVideoListForAdRefresh(
         return axs_hg999_isVisibleShortVideoList(selected, root) ? selected : nil;
     }
     if (feedClass && [selected isKindOfClass:feedClass]) {
-        UIViewController *activeList = axs_hg999_findActiveHomeFeedListController(selected, 0);
+        UIViewController *activeList = axs_hg999_findActiveHomeFeedListController(selected);
         return axs_hg999_isVisibleShortVideoList(activeList, root) ? activeList : nil;
     }
     // 商城等真实选中容器可能嵌有短视频子列表；仅接受唯一确实可见的一项。
@@ -1666,7 +1729,7 @@ static UIViewController *axs_hg999_visibleShortVideoListForAdRefresh(
 
 void axs_hg999_refreshShortVideoAdFilter(void) {
     void (^refresh)(void) = ^{
-        SSTabBarController *root = axs_hg999_layoutRootTabBarController();
+        SSTabBarController *root = axs_hg999_rootTabBarController();
         UIViewController *list = root
             ? axs_hg999_visibleShortVideoListForAdRefresh(root) : nil;
         if (list) {
@@ -1680,19 +1743,19 @@ void axs_hg999_refreshShortVideoAdFilter(void) {
 // 设置开关或返回首页后请求当前短视频列表和可见竖屏 renderer 重新布局。
 void axs_hg999_refreshVideoFeedLayout(void) {
     void (^refresh)(void) = ^{
-        SSTabBarController *root = axs_hg999_layoutRootTabBarController();
+        SSTabBarController *root = axs_hg999_rootTabBarController();
         UIViewController *episode = axs_hg999_activeEpisodeListController();
         if (episode) {
             axs_hg999_refreshVisiblePlayerRenderCells(episode);
         }
         UIViewController *activeFeedController = axs_hg999_homePortraitFeedController();
         UIViewController *feedController = activeFeedController ?:
-            (root ? axs_hg999_findVideoFeedController(root, 0) : nil);
+            axs_hg999_retainedHomeFeedController(root);
         if (!feedController) {
             return;
         }
         UIViewController *listController =
-            axs_hg999_findActiveHomeFeedListController(feedController, 0);
+            axs_hg999_findActiveHomeFeedListController(feedController);
         if (!listController.isViewLoaded) {
             return;
         }
@@ -1707,7 +1770,7 @@ void axs_hg999_refreshVideoFeedLayout(void) {
             axs_hg999_isVideoFullscreenEnabled();
         if (fullscreenPortraitFeed) {
             UICollectionView *collectionView =
-                axs_hg999_findVideoCollectionView(listController.view, 0);
+                axs_hg999_videoCollectionForList(listController);
             [collectionView.collectionViewLayout invalidateLayout];
             [collectionView setNeedsLayout];
             [collectionView layoutIfNeeded];

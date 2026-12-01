@@ -135,7 +135,10 @@ check("cell hook 在 %orig 后使用同一入口",
       and "axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)" in cell_reconcile,
       "cell layout 未复用晚布局协调入口")
 check("活动视频列表按当前 CategoryListContainer 选择，不取 DFS 第一个",
-      bool(active_list_helper) and all(x in active_list_helper for x in ["FQRJXCategoryListContainerView", "currentSelectedListViewController", "axs_hg999_findHomeFeedListController"]),
+      all(x in active_list_helper for x in ("feed.containerView", "currentSelectedListViewController",
+          "selected.childViewControllers", "if (match) return nil;", "isDescendantOfView:selectedView"))
+      and "axs_hg999_findCategoryListContainerView" not in source
+      and "axs_hg999_findHomeFeedListController" not in source,
       "两个缓存 list 并存时必须按容器当前选中子控制器定位")
 check("竖屏方向从短视频 model 宽高和统一尺寸策略判定",
       bool(portrait_helper) and "axs_hg999_videoModelSize(dataModel" in portrait_helper
@@ -143,12 +146,12 @@ check("竖屏方向从短视频 model 宽高和统一尺寸策略判定",
       and "height > width" in source and "width > 0.0" in source)
 check("Section sizing 横屏保留 native，竖屏才扩至 viewport",
       bool(section_size) and "axs_hg999_videoModelIsPortrait(dataModel)" in section_size
-      and "respondsToSelector:modelSelector" in section_size
+      and "respondsToSelector:@selector(model)" in section_size
       and section_size.find("axs_hg999_videoModelIsPortrait(dataModel)") < section_size.find("originalSize.height = fullScreenSize.height")
       and "return originalSize;" in section_size)
 check("section 异步回滚仅作用于当前活动分类",
       "axs_hg999_homePortraitFeedController()" in source
-      and "axs_hg999_findActiveHomeFeedListController(feedController, 0) != currentList" in source)
+      and "axs_hg999_findActiveHomeFeedListController(feedController) != currentList" in source)
 
 def item_height(original_height, viewport_height, enabled, width, height):
     return viewport_height if enabled and width > 0 and height > width else original_height
@@ -171,9 +174,9 @@ check("首页列表出现时先更新视口，再协调可见画面",
       and refresh_feed.find("axs_hg999_updateVideoListViewport(listController)") < refresh_feed.find("axs_hg999_refreshVisiblePlayerRenderCells(listController)")
       and "invalidateLayout" in refresh_feed and "axs_hg999_findActiveHomeFeedListController" in refresh_feed)
 check("回切只重新协调可见 collection cells",
-      "for (UICollectionViewCell *cell in collectionView.visibleCells)" in refresh_visible_cells
-      and "axs_hg999_reconcileVisiblePlayerCell(cell, playerCellClass)" in refresh_visible_cells
-      and "axs_hg999_reconcilePlayerCellLayout(view)" in reconcile_visible_cell,
+      all(x in refresh_visible_cells for x in ("collectionView.visibleCells", "model.cellView",
+          "[cell isDescendantOfView:outer]", "cell.model == model", "axs_hg999_reconcilePlayerCellLayout(cell)"))
+      and "axs_hg999_reconcileVisiblePlayerCell(" not in source,
       "只取真正的函数定义，而非前置声明；回切须从可见 cell 调到共享协调器")
 
 # 绑定接口保持 owner/player/media 弱归属；视图表面由 apply helper 延迟查询。
@@ -192,7 +195,7 @@ bind_helpers = functions_matching(lambda n, b, f:
     "objc_setAssociatedObject" in b and all(f"binding.{x} =" in b
     for x in ("owner", "player", "mediaContainer")))
 surface_helpers = functions_matching(lambda n, b, f:
-    "@selector(playerViewContainerView)" in b and "@selector(playerView)" in b
+    "axs_hg999_playerContainer(playerView)" in b and "axs_hg999_playerSurface(playerView)" in b
     and "needsChange" in b and "AxsHG999PlayerRenderGeometry new" in b)
 clear_helpers = functions_matching(lambda n, b, f:
     "objc_setAssociatedObject" in b and re.search(
@@ -281,7 +284,7 @@ check("owner释放或parent变化仍按player归属恢复cache，不回放旧vie
           and "axs_hg999_playerRenderBinding(owner) != binding" in b
           and b.find("axs_hg999_playerRenderBinding(owner) != binding") > b.find("axs_hg999_writePlayerCaches(")
           for _, b, _ in restore_caches)
-      and bool(retire_helpers) and any("if (ownsPlayer)" in b and "axs_hg999_restorePlayerRenderGeometry(binding)" in b for _, b, _ in retire_helpers),
+      and bool(retire_helpers) and any("if (ownsPlayer || (ownsCell && binding.geometry.surfaceOnly))" in b and "axs_hg999_restorePlayerRenderGeometry(binding)" in b for _, b, _ in retire_helpers),
       "cache先按player关联独立恢复；owner失效/parent变化时禁止旧frame写回")
 
 lifecycle_region = "\n".join((coordinator, cell_layout, player_layout, recycle)) + "\n" + "\n".join(

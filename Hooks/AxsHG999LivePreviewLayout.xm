@@ -1,4 +1,3 @@
-#import <objc/message.h>
 #import <objc/runtime.h>
 
 #import "AxsHG999Private.h"
@@ -13,19 +12,9 @@
 @end
 
 static char axs_hg999_liveControlPlacementKey;
-static NSHashTable<UIView *> *axs_hg999_liveStatusRegistry;
+static NSHashTable<SSFeedLivePreviewStatusView *> *axs_hg999_liveStatusRegistry;
 
-static id axs_hg999_liveObject(id object, SEL selector) {
-    return object && [object respondsToSelector:selector]
-        ? ((id (*)(id, SEL))objc_msgSend)(object, selector) : nil;
-}
-
-static BOOL axs_hg999_liveKind(id object, const char *className) {
-    Class type = objc_lookUpClass(className);
-    return type && [object isKindOfClass:type];
-}
-
-static void axs_hg999_registerLiveStatus(UIView *status) {
+static void axs_hg999_registerLiveStatus(SSFeedLivePreviewStatusView *status) {
     if (![NSThread isMainThread] || !status) return;
     if (!axs_hg999_liveStatusRegistry)
         axs_hg999_liveStatusRegistry = [NSHashTable weakObjectsHashTable];
@@ -76,12 +65,14 @@ static BOOL axs_hg999_liveRectInWindow(UIView *view, UIWindow *window,
         axs_hg999_liveTransformRect(axs_hg999_rect(view.bounds), affine, result);
 }
 
-static UIView *axs_hg999_livePreviewForStatus(UIView *status) {
-    UIView *preview = status.superview;
-    for (NSUInteger depth = 0; preview && depth < 12; depth++, preview = preview.superview) {
-        if (axs_hg999_liveKind(preview, "SSFeedLiveRoomPreviewView") &&
-            axs_hg999_liveObject(preview, NSSelectorFromString(@"statusView")) == status)
-            return preview;
+static SSFeedLiveRoomPreviewView *axs_hg999_livePreviewForStatus(
+    SSFeedLivePreviewStatusView *status) {
+    UIView *ancestor = status.superview;
+    for (NSUInteger depth = 0; ancestor && depth < 12; depth++, ancestor = ancestor.superview) {
+        if ([ancestor isKindOfClass:objc_lookUpClass("SSFeedLiveRoomPreviewView")]) {
+            SSFeedLiveRoomPreviewView *preview = (SSFeedLiveRoomPreviewView *)ancestor;
+            if (preview.statusView == status) return preview;
+        }
     }
     return nil;
 }
@@ -97,28 +88,18 @@ static BOOL axs_hg999_liveVisibleInWindow(UIView *view, UIWindow *window) {
     return foundWindow;
 }
 
-static BOOL axs_hg999_liveHasEnabledControl(UIView *root) {
-    if (!root) return NO;
-    NSMutableArray<UIView *> *pending = [NSMutableArray arrayWithObject:root];
-    NSUInteger visited = 0;
-    while (pending.count && visited++ < 128) {
-        UIView *view = pending.lastObject;
-        [pending removeLastObject];
-        if ([view isKindOfClass:UIControl.class] &&
-            ((UIControl *)view).enabled && view.userInteractionEnabled &&
-            !view.hidden && view.alpha > 0.01) return YES;
-        if (visited < 128) [pending addObjectsFromArray:view.subviews];
-    }
-    return NO;
-}
-
-static BOOL axs_hg999_liveConfirmedInteractiveControls(UIView *status, UIView *controls) {
-    UIView *userInfo = axs_hg999_liveObject(status, NSSelectorFromString(@"userInfoView"));
-    BOOL knownUserInfo = axs_hg999_liveKind(userInfo, "SSFeedLiveUserInfoView") ||
-        axs_hg999_liveKind(userInfo, "SSFeedLiveUserInfoNewView");
-    // 只认状态容器公布的 userInfo 和已知类中的真实 UIControl；在线标签的装饰视图不算点击证据。
-    return controls && controls.userInteractionEnabled && userInfo && knownUserInfo &&
-        [userInfo isDescendantOfView:controls] && axs_hg999_liveHasEnabledControl(userInfo);
+static BOOL axs_hg999_liveConfirmedInteractiveControls(SSFeedLivePreviewStatusView *status,
+                                                         UIView *controls) {
+    SSFeedLiveUserInfoNewView *userInfo = status.userInfoNewView;
+    if (![userInfo isKindOfClass:objc_lookUpClass("SSFeedLiveUserInfoNewView")] ||
+        ![userInfo respondsToSelector:@selector(followButton)]) return NO;
+    SSFeedLiveFollowButton *button = userInfo.followButton;
+    // 仅认新版官方关注按钮；旧版文本和装饰标签不是交互证据。
+    return controls && controls.userInteractionEnabled &&
+        status.userInfoView == userInfo && [userInfo isDescendantOfView:controls] &&
+        [button isKindOfClass:objc_lookUpClass("SSFeedLiveFollowButton")] && button.enabled &&
+        button.userInteractionEnabled && !button.hidden &&
+        button.alpha > 0.01 && [button isDescendantOfView:controls];
 }
 
 static BOOL axs_hg999_liveControllerStable(UIViewController *controller, UIWindow *window) {
@@ -130,9 +111,8 @@ static BOOL axs_hg999_liveControllerStable(UIViewController *controller, UIWindo
 /* 只接受实际选中的 root customTabBar 与其当前选中直播预览，presentation/导航转场期间保守停用。 */
 static BOOL axs_hg999_liveRootAndBar(UIView *preview, UIWindow *window,
                                      SSTabBarController **rootOut, SSTabBar **barOut) {
-    Class manager = objc_getClass("SSNavigationManager");
-    SSTabBarController *root = axs_hg999_liveObject(manager,
-        @selector(getRootTabBarController));
+    SSTabBarController *root = axs_hg999_rootTabBarController();
+    if (!root) return NO;
     SSTabBar *bar = root.customTabBar;
     UIViewController *selected = root.selectedViewController;
     if ([selected isKindOfClass:UINavigationController.class])
@@ -178,17 +158,19 @@ static BOOL axs_hg999_liveHitPath(UIView *controls, UIWindow *window,
 }
 
 /* 输出父视图 center 的局部 delta；几何全在 window 坐标中计算，留白取原生控件到 viewport 底缘的间距。 */
-static double axs_hg999_liveOffset(UIView *status, UIView *controls,
+static double axs_hg999_liveOffset(SSFeedLivePreviewStatusView *status, UIView *controls,
                                    AxsHG999LivePlacement *placement,
                                    AxsHG999LivePoint currentCenter,
                                    AxsHG999LivePoint *nativeCenterOut,
                                    AxsHG999LivePoint *parentDeltaOut) {
     UIWindow *window = status.window;
-    UIView *preview = axs_hg999_livePreviewForStatus(status);
+    SSFeedLiveRoomPreviewView *preview = axs_hg999_livePreviewForStatus(status);
     UIView *parent = controls.superview;
-    UIView *real = axs_hg999_liveObject(preview, NSSelectorFromString(@"realPreviewView"));
-    UIView *stream = axs_hg999_liveObject(real, NSSelectorFromString(@"playerContainerView"));
-    UIView *userInfo = axs_hg999_liveObject(status, NSSelectorFromString(@"userInfoView"));
+    UIView *real = preview.realPreviewView;
+    SSLiveRoomPreviewView *knownReal = [real isKindOfClass:objc_lookUpClass("SSLiveRoomPreviewView")]
+        ? (SSLiveRoomPreviewView *)real : nil;
+    UIView *stream = knownReal.playerContainerView;
+    UIView *userInfo = status.userInfoView;
     SSTabBar *bar = nil;
     BOOL rootsMatch = axs_hg999_liveRootAndBar(preview, window, NULL, &bar);
     BOOL renderSeparate = real && stream &&
@@ -198,15 +180,15 @@ static double axs_hg999_liveOffset(UIView *status, UIView *controls,
     BOOL knownAnchor = fabs(anchor.x - 0.5) <= 1e-6 && fabs(anchor.y - 0.5) <= 1e-6;
     BOOL eligibility = axs_hg999_livePlacementEligible((AxsHG999LivePlacementEligibility){
         .featureEnabled = [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled],
-        .confirmedStatusAndBottomContainer = axs_hg999_liveKind(status, "SSFeedLivePreviewStatusView") &&
-            preview && axs_hg999_liveObject(preview, NSSelectorFromString(@"statusView")) == status &&
-            axs_hg999_liveObject(status, NSSelectorFromString(@"bottomContainer")) == controls &&
+        .confirmedStatusAndBottomContainer = status && preview &&
+            preview.statusView == status && status.bottomContainer == controls &&
             [controls isDescendantOfView:status] && userInfo &&
             [userInfo isDescendantOfView:controls],
         .confirmedInteractiveControl = axs_hg999_liveConfirmedInteractiveControls(status, controls),
         .rendererSeparate = renderSeparate,
         .sameWindow = window && parent && controls.window == window && real.window == window &&
-            bar.window == window && axs_hg999_liveVisibleInWindow(controls, window),
+            stream.window == window && bar.window == window &&
+            axs_hg999_liveVisibleInWindow(controls, window),
         .visibleRootTabBar = rootsMatch,
         .selectedPreview = rootsMatch,
         .stablePresentation = rootsMatch && knownAnchor,
@@ -268,10 +250,10 @@ static void axs_hg999_restoreLiveControls(UIView *status,
                                           nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static void axs_hg999_updateLiveControls(UIView *status) {
+static void axs_hg999_updateLiveControls(SSFeedLivePreviewStatusView *status) {
     if (![NSThread isMainThread] || !status) return;
     axs_hg999_registerLiveStatus(status);
-    UIView *controls = axs_hg999_liveObject(status, NSSelectorFromString(@"bottomContainer"));
+    UIView *controls = status.bottomContainer;
     AxsHG999LivePreviewControlPlacement *snapshot = objc_getAssociatedObject(
         status, &axs_hg999_liveControlPlacementKey);
     if (snapshot && (snapshot.controls != controls || snapshot.parent != controls.superview)) {
@@ -319,7 +301,7 @@ void axs_hg999_refreshLivePreviewControls(void) {
     void (^refresh)(void) = ^{
         if (!axs_hg999_liveStatusRegistry) return;
         // 弱注册表只持有可见层级曾实际布局过的状态容器；无窗口对象恢复后退出注册。
-        for (UIView *status in axs_hg999_liveStatusRegistry.allObjects) {
+        for (SSFeedLivePreviewStatusView *status in axs_hg999_liveStatusRegistry.allObjects) {
             if (!status.window) {
                 axs_hg999_restoreLiveControls(status,
                     objc_getAssociatedObject(status, &axs_hg999_liveControlPlacementKey));
@@ -336,29 +318,29 @@ void axs_hg999_refreshLivePreviewControls(void) {
 %hook SSFeedLivePreviewStatusView
 - (void)layoutSubviews {
     %orig;
-    axs_hg999_updateLiveControls((UIView *)self);
+    axs_hg999_updateLiveControls((SSFeedLivePreviewStatusView *)self);
 }
 - (void)didMoveToWindow {
     %orig;
-    axs_hg999_updateLiveControls((UIView *)self);
+    axs_hg999_updateLiveControls((SSFeedLivePreviewStatusView *)self);
 }
 %end
 
 %hook SSFeedLiveRoomPreviewView
 - (void)viewDidAppear {
     %orig;
-    UIView *status = axs_hg999_liveObject(self, NSSelectorFromString(@"statusView"));
+    SSFeedLivePreviewStatusView *status = self.statusView;
     if (status) axs_hg999_updateLiveControls(status);
     axs_hg999_refreshLivePreviewControls();
 }
 - (void)viewWillDisAppear {
-    UIView *status = axs_hg999_liveObject(self, NSSelectorFromString(@"statusView"));
+    SSFeedLivePreviewStatusView *status = self.statusView;
     axs_hg999_restoreLiveControls(status,
         objc_getAssociatedObject(status, &axs_hg999_liveControlPlacementKey));
     %orig;
 }
 - (void)willEndDisplay {
-    UIView *status = axs_hg999_liveObject(self, NSSelectorFromString(@"statusView"));
+    SSFeedLivePreviewStatusView *status = self.statusView;
     axs_hg999_restoreLiveControls(status,
         objc_getAssociatedObject(status, &axs_hg999_liveControlPlacementKey));
     %orig;

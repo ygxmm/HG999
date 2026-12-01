@@ -11,6 +11,8 @@ page = (root / "Hooks/AxsHG999SettingsPage.xm").read_text(encoding="utf-8")
 workflow = (root / ".github/workflows/build.yml").read_text(encoding="utf-8")
 live_path = root / "Hooks/AxsHG999LiveFilter.xm"
 live = live_path.read_text(encoding="utf-8") if live_path.is_file() else ""
+native = (root / "Headers/AxsHG999NativeInterfaces.h").read_text(encoding="utf-8")
+native_types = re.findall(r"(?m)^@interface\s+(\w+)\s*:", native)
 
 
 def body(text, signature):
@@ -55,20 +57,23 @@ checks = {
     "混合列表保留入场与在播锚点，只筛选展示副本":
         "axs_hg999_liveFilterMixedModels(self, native)" in hook(live, "FQVShortVideoListViewModel") and
         all(x in body(live, "static id axs_hg999_liveFilterMixedModels(") for x in
-            ('@"initialModel"', '@"currentModel"', "model != entry", "model != active",
+            ("viewModel.initialModel", "viewModel.listVCContext", "@selector(currentModel)",
+             "context.currentModel", "model != entry", "model != active",
              "axs_hg999_liveFilterRemoveObjects")),
     "推荐网格和商城只处理已确认的直播卡片":
         "modelsWithUnlimitedCellViewData:" in hook(live, "SSVDLiveRoom2ColumnModel") and
         "axs_hg999_liveFilterTwoColumnRoom" in hook(live, "SSVDLiveRoom2ColumnModel") and
-        "axs_hg999_liveFilterShopSection(section)" in hook(live, "FQDynamicCellSection") and
+        "axs_hg999_liveFilterShopSection((FQDynamicCellSection *)section)" in hook(live, "FQDynamicCellSection") and
         all(x in live for x in ("SSBizShopLiveColumnCellData", "SSContainerColumnLiveSquare",
-            "deleteCellDatasByCellIds:", "[counts countForObject:key] == 1")) and
+            "[section deleteCellDatasByCellIds:unique]", "[counts countForObject:key] == 1",
+            "axs_hg999_liveFilterShopCellIdentifier(item)",
+            "if (![key isKindOfClass:NSString.class] || key.length == 0) return;")) and
         'NSSelectorFromString(@"setDatas:")' not in live,
     "独立直播列表只过滤明确房间项，保留回放和原始数据":
         "axs_hg999_liveFilterObjectsForRoomList(self, adapter, nativeObjects)" in
             hook(live, "IESLiveSaaSFeedListViewModel") and
         all(x in live for x in ("IESLiveSaaSFeedRoomItem", "IESLiveSaaSFeedListViewController",
-            '@selector(isLiveEnd)', '@selector(isReplay)', '@selector(replay)',
+            "item.isLiveEnd", "!room.isReplay", "!room.replay",
             "axs_hg999_liveFilterRemoveObjects")),
     "我的页沿用两种原生直播模块显隐并按偏好刷新": all(
         "- (BOOL)isCanShowLiveFollowCell" in hook(live, klass) and
@@ -80,8 +85,8 @@ checks = {
         "- (void)loadDramaData:(id)data" in hook(live, "SSSearchMainActorCollectionView") and
         "axs_hg999_liveFilterSearchDramaData(self, data)" in
             hook(live, "SSSearchMainActorCollectionView") and
-        all(x in live for x in ("SSSearchMainActorCollectionViewModel", '@selector(isLiveRoomCard)',
-            '@selector(isSubscribeCard)', "axs_hg999_searchLiveSourceKey")),
+        all(x in live for x in ("SSSearchMainActorCollectionViewModel", "item.isLiveRoomCard",
+            "item.isSubscribeCard", "axs_hg999_searchLiveSourceKey")),
     "页面范围不依赖首页索引，未识别内容不改": bool(live) and
         all(x not in live for x in ("isBottomFeedTab", "selectedIndex", "setContentOffset",
             "removeDataModel", "removeVideoDataModel", "containsString:")) and
@@ -91,7 +96,13 @@ checks = {
             "reloadDataWithCompletion:", "[NSThread isMainThread]", "appliedEnabled",
             "dispatch_async(dispatch_get_main_queue()")),
     "搜索复用已发生时不回灌旧数据": all(x in live for x in (
-        "displayedItems", "dramaList", "== displayed", "setModel:(id)model")),
+        "displayedItems", "view.dramaList == source.displayedItems", "setModel:(id)model")),
+    "所有私有类仅运行时精确查找且房间 ID ABI 分型":
+        all(x not in live for x in ("NSSelectorFromString", "objc_msgSend")) and
+        not any(re.search(rf"\b{name}\.class\b|\[\s*{name}\s+class\s*\]", live) for name in native_types) and
+        all(x in live for x in ('objc_lookUpClass("SSLiveRoomModel")',
+            'objc_lookUpClass("SSLiveRoomData")', 'objc_lookUpClass("SSLiveData")',
+            "NSNumber *identifier = room.roomId", "long long identifier = 0")),
     "直播过滤回归接入原有 CI": "Tests/check_live_filter.py" in workflow,
 }
 

@@ -1,8 +1,8 @@
 #pragma once
 
-#import <UIKit/UIKit.h>
+#import "AxsHG999NativeInterfaces.h"
 
-// 本文件集中声明 HG999 使用的原生接口、插件类与模块函数。
+// 插件自身的类、配置和模块入口；红果接口只在集中头中声明。
 @interface AxsHG999Config : NSObject
 + (instancetype)axs_hg999_shared;
 - (BOOL)axs_hg999_isEnabled;
@@ -25,52 +25,6 @@ BOOL axs_hg999_writePreference(NSString *key, id value, NSError **error);
 }
 #endif
 
-@interface FQReaderSaaSBaseViewController : UIViewController
-- (void)setTitle:(NSString *)title;
-@end
-
-@interface FQReaderSaaSBaseTableViewController : FQReaderSaaSBaseViewController <UITableViewDataSource, UITableViewDelegate>
-@property (nonatomic, strong) UITableView *tableView;
-- (instancetype)initWithStyle:(UITableViewStyle)style;
-@end
-
-@interface SSSettingViewController : FQReaderSaaSBaseTableViewController
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView;
-- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section;
-- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath;
-- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath;
-- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section;
-- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section;
-- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section;
-- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section;
-@end
-
-@interface SSMaterialSwitch : UIControl
-@property (nonatomic, assign) BOOL on;
-- (void)setOn:(BOOL)on animated:(BOOL)animated;
-@end
-
-@interface SSSettingTableViewCell : UITableViewCell
-@property (nonatomic, strong) SSMaterialSwitch *rightSwitch;
-@property (nonatomic, copy) id callback;
-@property (nonatomic, copy) id switchChangedCallback;
-@property (nonatomic, copy) NSString *titleStr;
-@property (nonatomic, assign) BOOL shouldShowRightArrow;
-@property (nonatomic, assign) BOOL shouldShowRightSwitch;
-@property (nonatomic, assign) BOOL rightSwitchOn;
-@property (nonatomic, assign) BOOL rightSwitchInteractionEnabled;
-@property (nonatomic, assign) BOOL shouldShowTopCorner;
-@property (nonatomic, assign) BOOL shouldShowBottomCorner;
-- (void)setCallback:(id)callback;
-- (void)setTitleStr:(NSString *)title;
-- (void)setShouldShowRightArrow:(BOOL)show;
-- (void)setShouldShowRightSwitch:(BOOL)show;
-- (void)setRightSwitchOn:(BOOL)on;
-- (void)setRightSwitchInteractionEnabled:(BOOL)enabled;
-- (void)setShouldShowTopCorner:(BOOL)show;
-- (void)setShouldShowBottomCorner:(BOOL)show;
-@end
-
 // 仅通过运行时查找创建红果私有设置行，避免生成私有类链接符号。
 #if defined(__cplusplus)
 extern "C" {
@@ -82,45 +36,6 @@ UITableViewCell *axs_hg999_dequeueNativeSettingCell(UITableView *tableView,
 #endif
 
 @interface AxsHG999SettingsViewController : UITableViewController
-@end
-
-@interface SSTabBarAppearanceStyle : NSObject
-@property (nonatomic, assign) double ratio;
-@property (nonatomic, assign) BOOL darkMode;
-@property (nonatomic, assign) long long foregroundStyle;
-@property (nonatomic, strong) UIColor *backgroundColor;
-@property (nonatomic, strong) UIColor *textColor;
-@property (nonatomic, strong) UIColor *selectedTextColor;
-@property (nonatomic, strong) UIColor *imageColor;
-@property (nonatomic, strong) UIColor *selectedImageColor;
-@property (nonatomic, assign) double lightViewAlpha;
-@property (nonatomic, assign) double darkViewAlpha;
-@property (nonatomic, assign) double buttonAlpha;
-@end
-
-@interface SSTabBar : UIView
-@property (nonatomic, strong) SSTabBarAppearanceStyle *appearanceStyle;
-- (void)applyTabBarAppearanceStyle:(id)style
-                 refreshForeground:(BOOL)refreshForeground
-                     refreshImages:(BOOL)refreshImages;
-@end
-
-@interface SSTabBarController : UIViewController
-@property (nonatomic, strong) SSTabBar *customTabBar;
-@property (nonatomic, readonly, strong) UIViewController *selectedViewController;
-@property (nonatomic, assign) BOOL settledBottomTabBarAppearanceUseVideoFeedStyle;
-@property (nonatomic, weak) id settledBottomTabBarAppearanceTabModel;
-@property (nonatomic, weak) UIViewController *settledBottomTabBarAppearanceSourceViewController;
-- (BOOL)isBottomFeedTab;
-- (void)invalidateSettledBottomTabBarAppearanceCache;
-- (void)resetCurrentBottomTabBackgroundColor;
-- (void)settleBottomTabBarAppearanceWithTabModel:(id)tabModel
-                             useVideoFeedStyle:(BOOL)useVideoFeedStyle
-                           sourceViewController:(id)viewController;
-@end
-
-@interface SSNavigationManager : NSObject
-+ (SSTabBarController *)getRootTabBarController;
 @end
 
 #if defined(__cplusplus)

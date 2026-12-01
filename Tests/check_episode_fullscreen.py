@@ -26,6 +26,7 @@ cell_hook = layout.partition("%hook FQVShortVideoPlayerCellView\n")[2].partition
 player_hook = layout.partition("%hook FQVPlayer\n")[2].partition("%end")[0]
 appear = function("- (void)viewDidAppear:", list_hook)
 owner = function("static BOOL axs_hg999_isActiveEpisodeCell(")
+list_player = function("static FQVShortVideoListPlayer *axs_hg999_listPlayerForController(")
 mounted_owner = function("static UIView *axs_hg999_mountedEpisodeCellForPlayer(")
 player_layout = function("- (void)layoutSubviews", player_hook)
 present_cell = function("static void axs_hg999_reconcilePlayerCellPresentation(")
@@ -33,6 +34,12 @@ apply = function("static void axs_hg999_applyEpisodeRenderGeometry(")
 restore = function("static void axs_hg999_restoreEpisodeRenderGeometry(")
 coordinate = function("static void axs_hg999_coordinateCellPlayerRender(")
 policy = function("static CGRect axs_hg999_episodeSurfaceRect(")
+corner_edge = function("static BOOL axs_hg999_episodeCornerAtOldEdge(")
+gradient_edge = function("static BOOL axs_hg999_episodeGradientAtOldEdge(")
+corner_source = function("static UIImageView *axs_hg999_episodeCorner(")
+corner = function("static AxsHG999EpisodeCorner *axs_hg999_reconcileEpisodeCorner(")
+gradient_source = function("static FQVShortVideoGradientLayerView *axs_hg999_episodeBottomGradient(")
+gradient = function("static AxsHG999EpisodeGradient *axs_hg999_reconcileEpisodeGradient(")
 restore_policy = function("static BOOL axs_hg999_canRestoreEpisodeSurface(")
 original_rect = function("static CGRect axs_hg999_originalPlayerRect(")
 viewport = function("static void axs_hg999_updateVideoListViewport(")
@@ -41,9 +48,10 @@ ad_sync = function("static void axs_hg999_refreshShortVideoAdSectionsIfNeeded(\n
 checks = {
     "导航栈顶分集列表及当前模型匹配才生效": all(x in owner for x in (
         "axs_hg999_rootNavigationHost", "FQVShortVideoListViewController",
-        "context == listPlayer", "@selector(viewController)) == list",
+        "context == listPlayer", "axs_hg999_listPlayerForController(list)",
         "currentVideoDataModel", "isEpisodeModel", "listVCContext", "isFullScreen", "cellView.window",
-        "axs_hg999_videoModelIsPortrait", "isDescendantOfView:")),
+        "axs_hg999_videoModelIsPortrait", "isDescendantOfView:"))
+        and all(x in list_player for x in (".listPlayer", "player.viewController == controller")),
     "首屏分集归属不等待控件挂载或依赖控件类型": bool(owner)
         and not any(token in owner for token in ("@selector(vPlayerControlView)", "ControlView", "control.superview")),
     "分集首次入窗和原生展示复用同一入口，不等待手势":
@@ -58,8 +66,8 @@ checks = {
         and player_layout.index("%orig;") < player_layout.index("axs_hg999_mountedEpisodeCellForPlayer(")
         and "axs_hg999_coordinateCellPlayerRender(owner, NO, YES)" in player_layout
         and all(token in mounted_owner for token in ("playerView.window", "playerView.superview",
-            "ancestor = ancestor.superview", "@selector(vPlayer)) == playerView",
-            "@selector(playerSuperView)) == mediaContainer", "axs_hg999_isActiveEpisodeCell(ancestor)")),
+            "ancestor = ancestor.superview", "axs_hg999_cellPlayer(ancestor) == playerView",
+            "axs_hg999_cellMediaContainer(ancestor) == mediaContainer", "axs_hg999_isActiveEpisodeCell(ancestor)")),
     "只对变化的分集画面无动画写入，不同步强制布局或重启播放":
         "if (!CGRectEqualToRect(current, target))" in apply and "performWithoutAnimation" in apply
         and not any(token in apply for token in ("layoutIfNeeded", "dispatch_", "updatePlayerLayout")),
@@ -72,8 +80,25 @@ checks = {
         and re.findall(r"\b(\w+)\.frame\s*=(?!=)", apply) == ["renderView"]
         and "TTPlayerView" in apply and "renderView.superview != playerView" in apply,
     "恢复核对 renderer、父层与 player binding 所有权": all(x in restore for x in (
+        "axs_hg999_playerRenderBinding(cell) == binding", "[left isDescendantOfView:cell]", "[right isDescendantOfView:cell]",
+        "axs_hg999_restoreEpisodeCorner", "axs_hg999_restoreEpisodeGradient",
         "state.surfaceOnly", "axs_hg999_canRestoreEpisodeSurface", "state.renderView"))
         and all(x in restore_policy for x in ("ownsBinding", "surfaceOnly", "sameRenderer", "sameSuperview")),
+    "底角按已声明的两个 getter 及旧画面边界识别": bool(corner_edge)
+        and all(x in corner_source for x in ("@selector(leftBottomCorRadiusImageView)", "@selector(rightBottomCorRadiusImageView)"))
+        and all(x in corner for x in ("view.userInteractionEnabled", "isDescendantOfView:player", "axs_hg999_episodeCornerAtOldEdge"))
+        and apply.count("axs_hg999_reconcileEpisodeCorner(") == 2,
+    "只对旧底渐变应用自有淡出遮罩，不改原生色标或控件命中区域": bool(gradient_edge)
+        and all(x in gradient_source for x in ("@selector(bottomGradientView)", "FQVShortVideoGradientLayerView", "view.superview == control"))
+        and all(x in gradient for x in ("layer != view.layer", "if (layer.mask) return nil;",
+                                        "mask.locations", "layer.mask = mask", "setDisableActions:YES"))
+        and re.findall(r"\b(\w+)\.frame\s*=(?!=)", gradient + corner) == ["mask"]
+        and not re.search(r"\.(?:bounds|userInteractionEnabled|backgroundColor|hidden)\s*=(?!=)", gradient + corner)
+        and not re.search(r"layer\.(?:colors|locations)\s*=(?!=)", gradient)
+        and apply.count("axs_hg999_reconcileEpisodeGradient(") == 1,
+    "退出只拆除仍由本次安装的遮罩，不覆盖原生新遮罩": all(x in function("static void axs_hg999_restoreEpisodeGradient(") for x in (
+        "state.fadeMask", "!mask || layer.mask != mask", "layer.mask = nil"))
+        and "view.superview == state.parent && view.alpha == 0.0" in function("static void axs_hg999_restoreEpisodeCorner("),
     "单一列表出现回调同步广告与 episode 画面": (
         appear.count("%orig") == 1 and appear.count("axs_hg999_refreshShortVideoAdSectionsIfNeeded(") == 1
         and "axs_hg999_visibleShortVideoListForAdRefresh(root) == listController" in appear
@@ -98,7 +123,7 @@ checks = {
         "axs_hg999_reloadShortVideoAdSectionsInList(listController)")),
     "设置刷新同时协调 episode 与首页缓存恢复": all(token in function(
         "void axs_hg999_refreshVideoFeedLayout(") for token in (
-            "axs_hg999_activeEpisodeListController", "axs_hg999_findVideoFeedController(root, 0)",
+            "axs_hg999_activeEpisodeListController", "axs_hg999_retainedHomeFeedController(root)",
             "axs_hg999_updateVideoListViewport", "if (activeFeedController)")),
     "旧 inset 写入已移除，其他路径不得伸缩选集栏": "setContentInsetBottom:" not in layout,
 }
@@ -144,6 +169,14 @@ int main(void) {
     assert(axs_hg999_episodeSurfaceRect(native, (CGRect){{0,0},{852,393}}).size.height == 763);
     assert(axs_hg999_episodeSurfaceRect((CGRect){{0,270},{393,221}}, viewport).size.height == 221);
     assert(axs_hg999_episodeSurfaceRect((CGRect){{0,0},{393,0}}, viewport).size.height == 0);
+    assert(axs_hg999_episodeCornerAtOldEdge((CGRect){{0,751},{12,12}}, native, 0));
+    assert(axs_hg999_episodeCornerAtOldEdge((CGRect){{381,751},{12,12}}, native, 1));
+    assert(!axs_hg999_episodeCornerAtOldEdge((CGRect){{381,751},{12,12}}, native, 0));
+    assert(!axs_hg999_episodeCornerAtOldEdge((CGRect){{0,840},{12,12}}, native, 0));
+    assert(!axs_hg999_episodeCornerAtOldEdge((CGRect){{0,0},{12,12}}, native, 0));
+    assert(axs_hg999_episodeGradientAtOldEdge((CGRect){{0,483},{393,280}}, native, expanded));
+    assert(!axs_hg999_episodeGradientAtOldEdge((CGRect){{0,483},{393,280}}, native, native));
+    assert(!axs_hg999_episodeGradientAtOldEdge((CGRect){{0,0},{393,108}}, native, expanded));
     EpisodeBinding b = {1,1,1,1,1,native,expanded,expanded};
     restoreModel(&b);
     assert(b.current.size.height == 763); // 정상关闭/换集恢复原高度
@@ -162,7 +195,8 @@ int main(void) {
     return 0;
 }
 '''
-code = header + policy + original_rect + restore_policy + model
+policies = header + policy + corner_edge + gradient_edge + original_rect
+code = policies + restore_policy + model
 with tempfile.TemporaryDirectory(prefix="hg999-episode-") as temp:
     exe = str(Path(temp) / "episode")
     subprocess.run([cc, "-std=c11", "-Wall", "-Werror", "-x", "c", "-", "-lm", "-o", exe],
@@ -174,7 +208,7 @@ with tempfile.TemporaryDirectory(prefix="hg999-episode-") as temp:
     if mutant == restore_policy:
         raise SystemExit("FAIL mutation target not found")
     mutant_exe = str(Path(temp) / "episode-mutant")
-    mutant_code = header + policy + original_rect + mutant + model
+    mutant_code = policies + mutant + model
     subprocess.run([cc, "-std=c11", "-Wall", "-Werror", "-x", "c", "-", "-lm", "-o", mutant_exe],
                    input=mutant_code, text=True, check=True)
     result = subprocess.run([mutant_exe], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
