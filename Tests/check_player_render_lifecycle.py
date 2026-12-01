@@ -140,6 +140,10 @@ check("活动视频列表按当前 CategoryListContainer 选择，不取 DFS 第
       and "axs_hg999_findCategoryListContainerView" not in source
       and "axs_hg999_findHomeFeedListController" not in source,
       "两个缓存 list 并存时必须按容器当前选中子控制器定位")
+check("推荐页通过已选中容器的原生 getter 核对列表身份",
+      all(x in active_list_helper for x in ('"SSVideoFeedContainerViewController"', 'host.listViewController',
+          'list.parentViewController == host', '[list.viewIfLoaded isDescendantOfView:selectedView]'))
+      and active_list_helper.index("host.listViewController") < active_list_helper.index("selected.childViewControllers"))
 check("竖屏方向从短视频 model 宽高和统一尺寸策略判定",
       bool(portrait_helper) and "axs_hg999_videoModelSize(dataModel" in portrait_helper
       and bool(video_size_helper) and all(x in video_size_helper for x in ["videoInfo", "shortVideoModel", "videoWidth", "videoHeight"])
@@ -160,8 +164,10 @@ check("模型：720×1280竖屏分页扩至852", item_height(762, 852, True, 720
 check("模型：1280×720横屏分页保留762", item_height(762, 852, True, 1280, 720) == 762)
 check("模型：方向未知时不误扩分页", item_height(762, 852, True, 0, 0) == 762)
 check("模型：全屏关闭时竖屏仍保留原高度", item_height(762, 852, False, 720, 1280) == 762)
-check("播放器 cell 横屏退出插件 geometry，竖屏才参与协调",
-      bool(cell_active_helper) and "axs_hg999_videoPlayerCellIsPortrait" in cell_active_helper
+check("播放器 renderer 仍由竖屏门槛控制，不借横屏控件路径扩画面",
+      bool(cell_active_helper) and "axs_hg999_videoPlayerCellIsPortrait" not in cell_active_helper
+      and re.search(r"axs_hg999_fullscreenHomeListForCell\(cellView\)\s*&&\s*axs_hg999_videoPlayerCellIsPortrait\(cellView\)", coordinator)
+      and "axs_hg999_homeLandscapeControlHeight" not in coordinator
       and "axs_hg999_videoModelSize" in source and "getVideoWidth" in source and "getVideoHeight" in source)
 check("横屏或未知方向命中 restore 分支而非全屏 apply",
       "if (action == AxsHG999PlayerRenderActionRestore)" in coordinator

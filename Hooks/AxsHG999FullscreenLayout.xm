@@ -7,6 +7,7 @@ static char axs_hg999_nativeViewportHeightsKey;
 static char axs_hg999_nativeViewportAppliedHeightsKey;
 static char axs_hg999_nativeViewportGapKey;
 static char axs_hg999_playerControlGeometryKey;
+static char axs_hg999_recyclingPlayerCellKey;
 static char axs_hg999_playerRenderBindingKey;
 static char axs_hg999_playerRenderGuardKey;
 static char axs_hg999_shortVideoAdAppliedStateKey;
@@ -96,10 +97,18 @@ static UIViewController *axs_hg999_findActiveHomeFeedListController(
     Class type = objc_lookUpClass("FQVShortVideoListViewController");
     if (![selected isKindOfClass:[UIViewController class]]) return nil;
     if (type && [selected isKindOfClass:type]) return selected;
-    // 分类可能是容器；只接受该分类唯一归属的已加载视频子列表。
-    UIViewController *match = nil;
     UIView *selectedView = selected.viewIfLoaded;
     if (!type || !selectedView) return nil;
+    // 推荐容器由实际选中分类持有；用同版原生 getter 直达其列表。
+    if ([selected isKindOfClass:objc_lookUpClass("SSVideoFeedContainerViewController")]) {
+        SSVideoFeedContainerViewController *host = (SSVideoFeedContainerViewController *)selected;
+        UIViewController *list = [host respondsToSelector:@selector(listViewController)]
+            ? host.listViewController : nil;
+        return [list isKindOfClass:type] && list.parentViewController == host &&
+            [list.viewIfLoaded isDescendantOfView:selectedView] ? list : nil;
+    }
+    // 其他分类维持唯一、已加载子列表的检查。
+    UIViewController *match = nil;
     for (UIViewController *child in selected.childViewControllers) {
         if ([child isKindOfClass:type] && [child.viewIfLoaded isDescendantOfView:selectedView]) {
             if (match) return nil;
@@ -1203,8 +1212,7 @@ static UIViewController *axs_hg999_fullscreenHomeListForCell(UIView *cellView) {
     }
     UIViewController *listController = axs_hg999_findActiveHomeFeedListController(
         axs_hg999_homePortraitFeedController());
-    if (!listController.isViewLoaded || ![cellView isDescendantOfView:listController.view] ||
-        !axs_hg999_videoPlayerCellIsPortrait(cellView)) {
+    if (!listController.isViewLoaded || ![cellView isDescendantOfView:listController.view]) {
         return nil;
     }
     return listController;
@@ -1213,7 +1221,7 @@ static UIViewController *axs_hg999_fullscreenHomeListForCell(UIView *cellView) {
 // cell布局与原生播放器晚布局均从此处决策；仅几何确实改变时才创建快照。
 static void axs_hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRestore,
                                                  BOOL playerLayoutCompleted) {
-    if (!cellView) {
+    if (!cellView || (!forceRestore && objc_getAssociatedObject(cellView, &axs_hg999_recyclingPlayerCellKey))) {
         return;
     }
     UIView *playerView = axs_hg999_cellPlayer(cellView);
@@ -1225,7 +1233,8 @@ static void axs_hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRes
         guard = axs_hg999_playerRenderGuard(playerView);
     }
     BOOL episode = !forceRestore && axs_hg999_isActiveEpisodeCell(cellView);
-    BOOL active = !forceRestore && (episode || axs_hg999_fullscreenHomeListForCell(cellView));
+    BOOL active = !forceRestore && (episode || (axs_hg999_fullscreenHomeListForCell(cellView) &&
+        axs_hg999_videoPlayerCellIsPortrait(cellView)));
     BOOL bindingIsCurrent = binding && binding.owner == cellView &&
         binding.player == playerView && binding.mediaContainer == mediaContainer &&
         axs_hg999_playerRenderBindingMatches(binding);
@@ -1326,6 +1335,66 @@ static void axs_hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRes
 
 
 
+// 两个矩形都在控件父视图坐标中；只收回真正越过底栏上缘的原生控件。
+static CGFloat axs_hg999_landscapeControlHeightLimit(CGRect nativeControl, CGRect barFrame,
+                                                       CGFloat nativeBottom) {
+    CGFloat controlBottom = CGRectGetMaxY(nativeControl);
+    CGFloat barTop = barFrame.origin.y;
+    if (!isfinite(nativeBottom) || !isfinite(controlBottom) || !isfinite(barTop) ||
+        !(nativeControl.size.width > 0.0 && nativeControl.size.height > 0.0 &&
+          barFrame.size.width > 0.0 && barFrame.size.height > 0.0) ||
+        !(nativeControl.origin.x + nativeControl.size.width > barFrame.origin.x &&
+          barFrame.origin.x + barFrame.size.width > nativeControl.origin.x) ||
+        controlBottom <= barTop + 0.5) {
+        return 0.0;
+    }
+    CGFloat limit = MIN(nativeBottom, barTop) - nativeControl.origin.y;
+    return limit > 0.0 ? limit : 0.0;
+}
+
+static CGFloat axs_hg999_homeLandscapeControlHeight(
+    UIViewController *listController, FQVShortVideoPlayerCellView *cell, UIView *controlView,
+    FQVShortVideoDataModel *model, CGRect nativeControl, CGFloat originalHeight) {
+    FQVShortVideoListPlayer *listPlayer = axs_hg999_listPlayerForController(listController);
+    if (!listPlayer || ![cell respondsToSelector:@selector(listVCContext)] ||
+        cell.listVCContext != listPlayer ||
+        ![listPlayer respondsToSelector:@selector(currentVideoDataModel)] ||
+        listPlayer.currentVideoDataModel != model ||
+        ![listPlayer respondsToSelector:@selector(isFullScreen)] || [listPlayer isFullScreen]) {
+        return 0.0;
+    }
+    double width = 0.0, height = 0.0;
+    if (!axs_hg999_videoModelSize(model, &width, &height) || !(width > height)) {
+        return 0.0;
+    }
+
+    SSTabBarController *root = axs_hg999_rootTabBarController();
+    SSTabBar *bar = root.customTabBar;
+    UIWindow *window = cell.window;
+    UIView *parent = controlView.superview;
+    if (!window || !parent || parent != cell || controlView.window != window ||
+        root.viewIfLoaded.window != window || bar.window != window || bar.hidden || bar.alpha <= 0.01 ||
+        axs_hg999_rootNavigationHost(root) != root || root.presentedViewController ||
+        !CGAffineTransformIsIdentity(controlView.transform) ||
+        !CGAffineTransformIsIdentity(parent.transform) ||
+        !CGAffineTransformIsIdentity(bar.transform) ||
+        CGRectIsEmpty(CGRectIntersection([bar convertRect:bar.bounds toView:window], window.bounds))) {
+        return 0.0;
+    }
+    UICollectionView *collection = axs_hg999_videoCollectionForList(listController);
+    if (collection.window != window || ![cell isDescendantOfView:collection] ||
+        collection.bounds.size.height <= originalHeight + 0.5 ||
+        !CGAffineTransformIsIdentity(collection.transform)) {
+        return 0.0;
+    }
+    // 保留当前列表记录的原生留白；底栏位置变化时以上缘为硬边界。
+    CGRect nativeViewport = collection.bounds;
+    nativeViewport.size.height = originalHeight;
+    CGFloat nativeBottom = CGRectGetMaxY([collection convertRect:nativeViewport toView:parent]);
+    CGRect barFrame = [bar convertRect:bar.bounds toView:parent];
+    return axs_hg999_landscapeControlHeightLimit(nativeControl, barFrame, nativeBottom);
+}
+
 static CGRect axs_hg999_playerControlRect(CGRect native,
                                            CGFloat originalHeight) {
     if (originalHeight <= 0.0) {
@@ -1348,10 +1417,10 @@ static BOOL axs_hg999_shouldRestorePlayerControlRect(CGRect cellBoundsAtApply,
 @property (nonatomic, weak) UIView *owner;
 @property (nonatomic, weak) UIView *controlView;
 @property (nonatomic, weak) UIView *superview;
+@property (nonatomic, weak) FQVShortVideoDataModel *model;
 @property (nonatomic, assign) CGRect cellBounds;
 @property (nonatomic, assign) CGRect baseline;
 @property (nonatomic, assign) CGRect applied;
-@property (nonatomic, assign) BOOL hasApplied;
 @end
 
 @implementation AxsHG999PlayerControlGeometry
@@ -1372,77 +1441,62 @@ static void axs_hg999_clearPlayerControlGeometry(UIView *cellView,
     }
 }
 
-static void axs_hg999_restoreCellControlGeometry(UIView *cellView) {
-    AxsHG999PlayerControlGeometry *state = axs_hg999_cellControlGeometry(cellView);
-    if (!state) {
-        return;
-    }
-    UIView *controlView = state.controlView;
-    BOOL sameBinding = state.owner == cellView && controlView &&
-                       [controlView isDescendantOfView:cellView] &&
-                       controlView.superview == state.superview && state.superview;
-    if (state.hasApplied && sameBinding &&
-        axs_hg999_shouldRestorePlayerControlRect(state.cellBounds, cellView.bounds,
-                                                  controlView.frame, state.applied)) {
-        CGRect restored = axs_hg999_originalPlayerRect(state.baseline, state.applied,
-                                                       controlView.frame);
-        if (!CGRectEqualToRect(restored, controlView.frame)) {
-            controlView.frame = restored;
-            [controlView setNeedsLayout];
-            [controlView layoutIfNeeded];
-        }
-    }
-    // On disable/reuse, native layout is authoritative. Never replay a stale snapshot
-    // after the cell bounds or control-view identity/parent changed.
-    axs_hg999_clearPlayerControlGeometry(cellView, state);
+static FQVShortVideoDataModel *axs_hg999_controlModelForCell(UIView *cellView) {
+    FQVShortVideoPlayerCellView *cell = (FQVShortVideoPlayerCellView *)cellView;
+    FQVShortVideoDataModel *model = [cell respondsToSelector:@selector(model)] ? cell.model : nil;
+    return [model isKindOfClass:objc_lookUpClass("FQVShortVideoDataModel")] ? model : nil;
 }
 
-static void axs_hg999_applyPlayerControlGeometry(UIView *cellView,
-                                                  UIView *controlView,
-                                                  CGFloat originalHeight) {
-    if (!cellView || !controlView || originalHeight <= 0.0) {
-        return;
-    }
+static BOOL axs_hg999_ownsPlayerControlFrame(AxsHG999PlayerControlGeometry *state,
+                                             UIView *cellView, UIView *controlView,
+                                             FQVShortVideoDataModel *model) {
+    return state && model && state.model == model && state.owner == cellView &&
+        controlView && state.controlView == controlView && state.superview &&
+        controlView.superview == state.superview && [controlView isDescendantOfView:cellView] &&
+        axs_hg999_shouldRestorePlayerControlRect(state.cellBounds, cellView.bounds,
+                                                controlView.frame, state.applied);
+}
+
+static void axs_hg999_restoreCellControlGeometry(UIView *cellView) {
     AxsHG999PlayerControlGeometry *state = axs_hg999_cellControlGeometry(cellView);
-    if (state && (state.owner != cellView || state.controlView != controlView ||
-                  state.superview != controlView.superview)) {
-        axs_hg999_restoreCellControlGeometry(cellView);
-        state = nil;
+    if (!state) return;
+    UIView *controlView = axs_hg999_cellControls(cellView);
+    BOOL ownsFrame = axs_hg999_ownsPlayerControlFrame(state, cellView, controlView,
+                                                     axs_hg999_controlModelForCell(cellView));
+    axs_hg999_clearPlayerControlGeometry(cellView, state);
+    if (!ownsFrame) return;
+    CGRect restored = axs_hg999_originalPlayerRect(state.baseline, state.applied,
+                                                   controlView.frame);
+    if (!CGRectEqualToRect(restored, controlView.frame)) {
+        controlView.frame = restored;
+        [controlView setNeedsLayout];
+        [controlView layoutIfNeeded];
     }
+}
 
-    CGRect current = controlView.frame;
-    // The saved baseline is the pre-plugin frame constrained to the native
-    // content viewport, never the already-expanded full-height UI root.
-    CGRect baseline = axs_hg999_playerControlRect(current, originalHeight);
-    if (state && state.hasApplied && CGRectEqualToRect(current, state.applied)) {
-        baseline = state.baseline;
-    }
-    CGRect target = axs_hg999_playerControlRect(baseline, originalHeight);
-    // Origin and width track native layout; only the vertical extent is capped.
-    target.origin = current.origin;
-    target.size.width = current.size.width;
-    if (CGRectEqualToRect(current, target)) {
-        if (state) {
-            axs_hg999_clearPlayerControlGeometry(cellView, state);
-        }
+static void axs_hg999_applyPlayerControlGeometry(UIView *cellView, UIView *controlView,
+                                                 FQVShortVideoDataModel *model, CGRect baseline,
+                                                 CGFloat heightLimit) {
+    AxsHG999PlayerControlGeometry *state = axs_hg999_cellControlGeometry(cellView);
+    BOOL ownsFrame = axs_hg999_ownsPlayerControlFrame(state, cellView, controlView, model);
+    CGRect target = axs_hg999_playerControlRect(baseline, heightLimit);
+    if (CGRectEqualToRect(controlView.frame, target)) {
+        if (!ownsFrame) axs_hg999_clearPlayerControlGeometry(cellView, state);
         return;
     }
 
-    if (!state) {
-        state = [AxsHG999PlayerControlGeometry new];
-        state.owner = cellView;
-        state.controlView = controlView;
-        state.superview = controlView.superview;
-    }
+    if (!ownsFrame) state = [AxsHG999PlayerControlGeometry new];
+    state.owner = cellView;
+    state.controlView = controlView;
+    state.superview = controlView.superview;
+    state.model = model;
     state.cellBounds = cellView.bounds;
     state.baseline = baseline;
     state.applied = target;
-    state.hasApplied = YES;
     objc_setAssociatedObject(cellView, &axs_hg999_playerControlGeometryKey, state,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    // Resize the real overlay root once and let UIKit relayout its descendants.
-    // Do not hand-adjust buttons, interaction lists, or the progress bar.
+    // 同一个控件根按原生约束重排，不直接改内部按钮、合集或进度条。
     controlView.frame = target;
     [controlView setNeedsLayout];
     [controlView layoutIfNeeded];
@@ -1451,28 +1505,41 @@ static void axs_hg999_applyPlayerControlGeometry(UIView *cellView,
 // 回首页可能只有列表出现回调；该回调和 cell 原生布局走同一次画面与控件协调。
 static void axs_hg999_reconcilePlayerCellLayout(UIView *cellView) {
     AxsHG999PlayerRenderBinding *guard = axs_hg999_playerRenderGuard(cellView);
-    if (guard.applying || axs_hg999_playerRenderBinding(cellView).recycling) {
+    if (guard.applying || axs_hg999_playerRenderBinding(cellView).recycling ||
+        objc_getAssociatedObject(cellView, &axs_hg999_recyclingPlayerCellKey)) {
         return;
     }
     axs_hg999_coordinateCellPlayerRender(cellView, NO, NO);
 
     UIViewController *listController = axs_hg999_fullscreenHomeListForCell(cellView);
     CGFloat originalHeight = axs_hg999_savedNativeViewportHeight(listController);
-    if (originalHeight <= 0.0 || cellView.bounds.size.height <= originalHeight + 0.5) {
-        axs_hg999_restoreCellControlGeometry(cellView);
-        return;
-    }
     UIView *controlView = axs_hg999_cellControls(cellView);
-    if (!controlView || ![controlView isDescendantOfView:cellView]) {
+    FQVShortVideoDataModel *model = axs_hg999_controlModelForCell(cellView);
+    if (!model || !isfinite(originalHeight) || originalHeight <= 0.0 ||
+        cellView.bounds.size.height <= originalHeight + 0.5 ||
+        ![controlView isDescendantOfView:cellView]) {
         axs_hg999_restoreCellControlGeometry(cellView);
         return;
     }
-    axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight);
+    AxsHG999PlayerControlGeometry *state = axs_hg999_cellControlGeometry(cellView);
+    // 当前已被限高时仍用原生框算越界；否则下一次布局会误判无需限高。
+    CGRect baseline = axs_hg999_ownsPlayerControlFrame(state, cellView, controlView, model)
+        ? state.baseline : controlView.frame;
+    CGFloat heightLimit = axs_hg999_videoPlayerCellIsPortrait(cellView) ? originalHeight :
+        axs_hg999_homeLandscapeControlHeight(listController, (FQVShortVideoPlayerCellView *)cellView,
+                                            controlView, model, baseline, originalHeight);
+    if (heightLimit <= 0.0) {
+        axs_hg999_restoreCellControlGeometry(cellView);
+        return;
+    }
+    axs_hg999_applyPlayerControlGeometry(cellView, controlView, model, baseline, heightLimit);
 }
 
 static void axs_hg999_reconcilePlayerCellPresentation(UIView *cellView, BOOL modelDisplayed) {
-    // 保留首页原有展示和离窗清理；分集入窗也尝试同一协调入口。
-    if (((modelDisplayed || !cellView.window) && axs_hg999_playerRenderBinding(cellView)) ||
+    // 横屏没有 renderer 绑定，但展示时仍需核对当下控件，离窗也要清理旧记录。
+    if (((modelDisplayed || !cellView.window) &&
+         (axs_hg999_playerRenderBinding(cellView) || axs_hg999_cellControlGeometry(cellView))) ||
+        (modelDisplayed && axs_hg999_fullscreenHomeListForCell(cellView)) ||
         axs_hg999_isActiveEpisodeCell(cellView)) {
         axs_hg999_reconcilePlayerCellLayout(cellView);
     }
@@ -1499,9 +1566,11 @@ static void axs_hg999_reconcilePlayerCellPresentation(UIView *cellView, BOOL mod
     UIView *cellView = (UIView *)self;
     AxsHG999PlayerRenderBinding *recyclingBinding =
         axs_hg999_playerRenderBinding(cellView);
-    axs_hg999_coordinateCellPlayerRender(cellView, YES, NO);
-    axs_hg999_restoreCellControlGeometry(cellView);
+    objc_setAssociatedObject(cellView, &axs_hg999_recyclingPlayerCellKey, @YES,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     @try {
+        axs_hg999_coordinateCellPlayerRender(cellView, YES, NO);
+        axs_hg999_restoreCellControlGeometry(cellView);
         %orig;
     } @finally {
         // 保持 recycling 闸贯穿原生拆卸；结束后仅清旧弱链接，不恢复或新建快照。
@@ -1510,6 +1579,8 @@ static void axs_hg999_reconcilePlayerCellPresentation(UIView *cellView, BOOL mod
             recyclingBinding.geometry = nil;
             recyclingBinding.recycling = NO;
         }
+        objc_setAssociatedObject(cellView, &axs_hg999_recyclingPlayerCellKey, nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 

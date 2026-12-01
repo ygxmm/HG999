@@ -42,6 +42,9 @@ restore_control = body("static void axs_hg999_restoreCellControlGeometry(")
 render_policy = body("static CGRect axs_hg999_fullscreenRenderRect(")
 control_policy = body("static CGRect axs_hg999_playerControlRect(")
 restore_policy = body("static BOOL axs_hg999_shouldRestorePlayerControlRect(")
+landscape_policy = body("static CGFloat axs_hg999_landscapeControlHeightLimit(")
+landscape_route = body("static CGFloat axs_hg999_homeLandscapeControlHeight(")
+owned_control = body("static BOOL axs_hg999_ownsPlayerControlFrame(")
 policy = body("static CGRect axs_hg999_originalPlayerRect(")
 scope = body("static UIViewController *axs_hg999_fullscreenHomeListForCell(")
 native_height = body("static CGFloat axs_hg999_savedNativeViewportHeight(")
@@ -99,13 +102,24 @@ checks = {
         and "axs_hg999_findHomeFeedListController" not in cell_reconcile
         and "axs_hg999_findActiveHomeFeedListController(" in scope
         and "[cellView isDescendantOfView:listController.view]" in scope,
-    "横屏、尺寸未知、非首页或关开关时不接管控件": all(
+    "画面只扩竖屏；横屏与未知方向不进入扩画面路径": all(
         token in scope for token in ["axs_hg999_isEnabled", "axs_hg999_isVideoFullscreenEnabled",
-                                    "axs_hg999_homePortraitFeedController", "axs_hg999_videoPlayerCellIsPortrait"])
-        and ordered(cell_reconcile, "axs_hg999_fullscreenHomeListForCell(cellView)",
-                    "if (originalHeight <= 0.0", "axs_hg999_restoreCellControlGeometry(cellView)",
-                    "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight)")
-        and "cellView.bounds.size.height <= originalHeight + 0.5" in cell_reconcile,
+                                    "axs_hg999_homePortraitFeedController"])
+        and "axs_hg999_videoPlayerCellIsPortrait" not in scope
+        and re.search(r"axs_hg999_fullscreenHomeListForCell\(cellView\)\s*&&\s*axs_hg999_videoPlayerCellIsPortrait\(cellView\)", coordinate) is not None,
+    "横屏控件只在原生同窗底栏和当前卡片归属都确认时限高": bool(landscape_policy)
+        and all(token in landscape_route for token in (
+            "cell.listVCContext", "listPlayer.currentVideoDataModel", "[listPlayer isFullScreen]",
+            "axs_hg999_videoModelSize(model", "width > height", "root.customTabBar", "bar.window != window",
+            "[bar convertRect:bar.bounds toView:parent]", "[collection convertRect:nativeViewport toView:parent]",
+            "axs_hg999_landscapeControlHeightLimit"))
+        and "axs_hg999_homeLandscapeControlHeight(" in cell_reconcile
+        and cell_reconcile.count("axs_hg999_applyPlayerControlGeometry(") == 1,
+    "控制根重排用尚属本次写入的原生基线，换作品不恢复旧几何": all(token in owned_control for token in (
+            "state.model == model", "state.owner == cellView", "controlView.superview == state.superview",
+            "axs_hg999_shouldRestorePlayerControlRect(state.cellBounds, cellView.bounds"))
+        and "state.baseline" in cell_reconcile and "axs_hg999_ownsPlayerControlFrame(" in cell_reconcile
+        and ordered(recycle, "&axs_hg999_recyclingPlayerCellKey, @YES", "%orig", "&axs_hg999_recyclingPlayerCellKey, nil"),
     "控件只读取当前列表真正记录过的原生高度，不建立其它列表快照":
         "axs_hg999_savedNativeViewportHeight(listController)" in cell_reconcile
         and "axs_hg999_viewportHeightMap(" not in cell_reconcile + native_height
@@ -122,25 +136,22 @@ checks = {
             body("if (fullscreenPortraitFeed)", refresh),
     "媒体完整覆盖cell且实际控制根限在原生viewport高度": ordered(
         cell_reconcile, "axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)",
-        "axs_hg999_cellControls(cellView)", "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight)")
+        "axs_hg999_cellControls(cellView)", "axs_hg999_applyPlayerControlGeometry(cellView, controlView, model, baseline, heightLimit)")
         and all(token in render_policy for token in ["cellBounds.size.width", "cellBounds.size.height"])
         and "target.renderFrame = targetFrame;" in apply
         and "containerView.frame = targetFrame;" in apply
         and "[renderView layoutIfNeeded]" in apply,
     "仅调整本 cell 控件根高度，保留原生 inset 和内部控件几何": ordered(
-        apply_control, "axs_hg999_playerControlRect(baseline, originalHeight)",
-        "target.origin = current.origin", "target.size.width = current.size.width",
+        apply_control, "axs_hg999_playerControlRect(baseline, heightLimit)",
         "controlView.frame = target", "[controlView setNeedsLayout]", "[controlView layoutIfNeeded]")
         and "[controlView isDescendantOfView:cellView]" in cell_reconcile + apply_control
         and "setContentInsetBottom:" not in layout
         and not any(token in apply_control for token in ["infoView.frame =", "rightInteraction.frame =", "progress.frame =", "distribution.frame ="]),
     "仅同一 cell、根视图和父视图且 plugin frame 未变才恢复": ordered(
-        restore_control, "state.owner == cellView", "controlView.superview == state.superview",
-        "if (state.hasApplied && sameBinding",
-        "axs_hg999_shouldRestorePlayerControlRect(state.cellBounds, cellView.bounds",
+        restore_control, "axs_hg999_ownsPlayerControlFrame(", "axs_hg999_clearPlayerControlGeometry(cellView, state)",
         "axs_hg999_originalPlayerRect(state.baseline, state.applied",
         "controlView.frame = restored")
-        and "state.controlView != controlView" in apply_control
+        and "state.controlView == controlView" in owned_control
         and "return CGRectEqualToRect(cellBoundsAtApply, currentCellBounds)" in restore_policy
         and "CGRectEqualToRect(currentControl, appliedControl)" in restore_policy,
     "播放器缓存按集中头的 CGRect 类型读写": all(token in
@@ -166,6 +177,7 @@ else:
     # CoreGraphics 仅以 host 结构体替代；所有被测决策函数均直接提取自生产源码。
     c_source = """
 #include <assert.h>
+#include <math.h>
 typedef double CGFloat;
 typedef int BOOL;
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -177,6 +189,7 @@ static int CGRectEqualToRect(CGRect a, CGRect b) {
     return a.origin.x == b.origin.x && a.origin.y == b.origin.y &&
            a.size.width == b.size.width && a.size.height == b.size.height;
 }
+static CGFloat CGRectGetMaxY(CGRect r) { return r.origin.y + r.size.height; }
 static CGRect original(CGRect native, CGRect applied, CGRect current) {
 """ + policy + """
 }
@@ -185,6 +198,9 @@ static CGRect renderTarget(CGRect cellBounds) {
 }
 static CGRect controlTarget(CGRect native, double originalHeight) {
 """ + control_policy + """
+}
+static CGFloat landscapeLimit(CGRect nativeControl, CGRect barFrame, CGFloat nativeBottom) {
+""" + landscape_policy + """
 }
 static int canRestore(CGRect cellBoundsAtApply, CGRect currentCellBounds,
                       CGRect currentControl, CGRect appliedControl) {
@@ -209,6 +225,19 @@ int main(void) {
     assert(CGRectEqualToRect(original(nativeOverlay, clamped, clamped), nativeOverlay));
     assert(!canRestore(cell, shrunkCell, clamped, clamped));
     assert(CGRectEqualToRect(original(nativeOverlay, clamped, changedOverlay), changedOverlay));
+    const CGRect bar = {{0, 768}, {393, 84}};
+    assert(landscapeLimit(nativeOverlay, bar, 762) == 762);
+    assert(landscapeLimit(originalOverlay, bar, 762) == 0);
+    assert(landscapeLimit(shortOverlay, bar, 762) == 0);
+    assert(landscapeLimit(nativeOverlay, bar, 790) == 768);
+    const CGRect offsetControl = {{0, 20}, {393, 830}};
+    const CGRect offsetBar = {{0, 712}, {393, 92}};
+    const CGFloat limit = landscapeLimit(offsetControl, offsetBar, 706);
+    const CGRect offsetClamped = controlTarget(offsetControl, limit);
+    assert(limit == 686 && offsetClamped.origin.y == 20 && offsetClamped.size.width == 393);
+    assert(landscapeLimit(nativeOverlay, (CGRect){{410,768},{20,84}}, 762) == 0);
+    assert(landscapeLimit(nativeOverlay, bar, NAN) == 0);
+    assert(landscapeLimit(original(offsetControl, offsetClamped, offsetClamped), offsetBar, 706) == limit);
     return 0;
 }
 """

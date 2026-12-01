@@ -151,6 +151,11 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @property (nonatomic, strong) FQRJXCategoryListContainerView *containerView;
 @end
 
+@protocol FQVShortVideoListViewControllerProtocol;
+@interface SSVideoFeedContainerViewController : FQReaderSaaSBaseViewController
+@property (nonatomic, strong) UIViewController<FQVShortVideoListViewControllerProtocol> *listViewController;
+@end
+
 @interface FQVShortVideoListPlayer : NSObject
 @property (nonatomic, readonly, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) FQVShortVideoListVCScrollComponent *scrollComponent;

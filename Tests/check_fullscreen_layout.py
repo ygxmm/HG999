@@ -66,7 +66,7 @@ checks = {
                                      "renderView.frame = targetFrame"])
         and "axs_hg999_coordinateCellPlayerRender" in layout
         and "axs_hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted)" in layout
-        and "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight);" in layout,
+        and "axs_hg999_applyPlayerControlGeometry(cellView, controlView, model, baseline, heightLimit);" in layout,
     "设置覆盖时只在实际选中栈中定位首页": all(x in layout for x in ["axs_hg999_selectedTabTopController(tabController)", "[selected isKindOfClass:[AxsHG999SettingsViewController class]]", "navigation.viewControllers.firstObject", "![selected isKindOfClass:feedClass]"]),
     "HG999 子页面不复用红果私有设置 cell": "UISwitch" in page and "SSSettingTableViewCell" not in page and "self.tableView.rowHeight = 48.0" in page,
     "唯一声明头含布局刷新函数": private.count("axs_hg999_refreshVideoFeedLayout") == 1,
