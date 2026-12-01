@@ -31,6 +31,7 @@ apply = body("static void axs_hg999_applyBoundPlayerRenderGeometry(")
 restore = body("static void axs_hg999_restorePlayerRenderGeometry(")
 recycle = body("- (void)resetToRecycle", player_hook)
 cell_layout = body("- (void)layoutSubviews", player_hook)
+cell_reconcile = body("static void axs_hg999_reconcilePlayerCellLayout(")
 native_player_hook = layout.partition("%hook FQVPlayer\n")[2].partition("%end")[0]
 native_layout = body("- (void)layoutSubviews", native_player_hook)
 coordinate = body("static void axs_hg999_coordinateCellPlayerRender(")
@@ -42,12 +43,17 @@ render_policy = body("static CGRect axs_hg999_fullscreenRenderRect(")
 control_policy = body("static CGRect axs_hg999_playerControlRect(")
 restore_policy = body("static BOOL axs_hg999_shouldRestorePlayerControlRect(")
 policy = body("static CGRect axs_hg999_originalPlayerRect(")
+scope = body("static UIViewController *axs_hg999_fullscreenHomeListForCell(")
+native_height = body("static CGFloat axs_hg999_savedNativeViewportHeight(")
+refresh = body("void axs_hg999_refreshVideoFeedLayout(")
+viewport = body("static void axs_hg999_updateVideoListViewport(")
 
 # ObjC 接线只能静态核对；随后用主机 C 编译器执行生产源码中的几何归属规则。
 checks = {
     "原生播放器完成 layout 后与 cell 共用协调入口":
         ordered(native_layout, "%orig", "axs_hg999_playerRenderBinding(", "axs_hg999_coordinateCellPlayerRender(owner, NO, YES)")
-        and ordered(cell_layout, "%orig", "axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)"),
+        and ordered(cell_layout, "%orig", "axs_hg999_reconcilePlayerCellLayout((UIView *)self)")
+        and "axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)" in cell_reconcile,
     "先安装弱 owner/player 绑定，再查询可能尚未挂载的渲染表面":
         ordered(coordinate, "axs_hg999_bindPlayerRender(cellView, mediaContainer, playerView)",
                 "axs_hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted)")
@@ -87,23 +93,46 @@ checks = {
         recycle, "axs_hg999_coordinateCellPlayerRender(cellView, YES, NO)",
         "axs_hg999_restoreCellControlGeometry(cellView)", "%orig",
         "axs_hg999_clearPlayerRenderBinding(recyclingBinding)"),
-    "非目标 cell 或关闭时先释放控件快照再交给原生布局": ordered(
-        cell_layout, "%orig", "[cellView isDescendantOfView:listController.view]", "if (!enabled)",
-        "axs_hg999_restoreCellControlGeometry(cellView)"),
+    "两个分类并存时，画面和交互根使用同一个实际选中列表": all(
+        "axs_hg999_fullscreenHomeListForCell(cellView)" in method
+        for method in (cell_reconcile, coordinate))
+        and "axs_hg999_findHomeFeedListController" not in cell_reconcile
+        and "axs_hg999_findActiveHomeFeedListController(" in scope
+        and "[cellView isDescendantOfView:listController.view]" in scope,
+    "横屏、尺寸未知、非首页或关开关时不接管控件": all(
+        token in scope for token in ["axs_hg999_isEnabled", "axs_hg999_isVideoFullscreenEnabled",
+                                    "axs_hg999_homePortraitFeedController", "axs_hg999_videoPlayerCellIsPortrait"])
+        and ordered(cell_reconcile, "axs_hg999_fullscreenHomeListForCell(cellView)",
+                    "if (originalHeight <= 0.0", "axs_hg999_restoreCellControlGeometry(cellView)",
+                    "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight)")
+        and "cellView.bounds.size.height <= originalHeight + 0.5" in cell_reconcile,
+    "控件只读取当前列表真正记录过的原生高度，不建立其它列表快照":
+        "axs_hg999_savedNativeViewportHeight(listController)" in cell_reconcile
+        and "axs_hg999_viewportHeightMap(" not in cell_reconcile + native_height
+        and "objc_getAssociatedObject(listController" in native_height
+        and "axs_hg999_viewportHeightKey(" in native_height and "axs_hg999_viewportHeightKey(" in viewport,
+    "即使首页当前离屏，开关刷新也不误取第一个缓存列表":
+        "axs_hg999_findActiveHomeFeedListController(feedController, 0)" in refresh
+        and "axs_hg999_findHomeFeedListController(" not in refresh,
+    "回切和关闭全屏都同步协调可见控件，不依赖 cell 再收到原生布局":
+        "axs_hg999_reconcilePlayerCellLayout(view)" in
+            body("static void axs_hg999_reconcileVisiblePlayerCell(")
+        and "axs_hg999_refreshVisiblePlayerRenderCells(listController)" in refresh
+        and "axs_hg999_refreshVisiblePlayerRenderCells(listController)" not in
+            body("if (fullscreenPortraitFeed)", refresh),
     "媒体完整覆盖cell且实际控制根限在原生viewport高度": ordered(
-        cell_layout, "%orig", "axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)",
+        cell_reconcile, "axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)",
         "@selector(vPlayerControlView)", "axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight)")
         and all(token in render_policy for token in ["cellBounds.size.width", "cellBounds.size.height"])
         and "target.renderFrame = targetFrame;" in apply
         and "containerView.frame = targetFrame;" in apply
         and "[renderView layoutIfNeeded]" in apply,
-    "控件根只限高并在布局后清除旧 90pt inset": ordered(
+    "仅调整本 cell 控件根高度，保留原生 inset 和内部控件几何": ordered(
         apply_control, "axs_hg999_playerControlRect(baseline, originalHeight)",
         "target.origin = current.origin", "target.size.width = current.size.width",
         "controlView.frame = target", "[controlView setNeedsLayout]", "[controlView layoutIfNeeded]")
-        and "bottomInset = enabled && originalHeight > 0.0" in cell_layout
-        and "bottomInset = 0.0;" in cell_layout
-        and "@selector(setContentInsetBottom:), bottomInset" in cell_layout
+        and "[controlView isDescendantOfView:cellView]" in cell_reconcile + apply_control
+        and "setContentInsetBottom:" not in layout
         and not any(token in apply_control for token in ["infoView.frame =", "rightInteraction.frame =", "progress.frame =", "distribution.frame ="]),
     "仅同一 cell、根视图和父视图且 plugin frame 未变才恢复": ordered(
         restore_control, "state.owner == cellView", "controlView.superview == state.superview",

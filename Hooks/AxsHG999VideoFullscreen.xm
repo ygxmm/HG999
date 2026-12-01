@@ -259,6 +259,9 @@ static void axs_hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
     axs_hg999_beginNativeTabBarUpdate(tabBar);
     %orig;
     axs_hg999_endNativeTabBarUpdate(tabBar);
+    if (rootController == self) {
+        axs_hg999_refreshLivePreviewControls();
+    }
 }
 
 %end

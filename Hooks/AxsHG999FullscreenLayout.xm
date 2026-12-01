@@ -4,11 +4,18 @@
 #import "AxsHG999Private.h"
 
 static char axs_hg999_nativeViewportHeightsKey;
+static char axs_hg999_nativeViewportAppliedHeightsKey;
 static char axs_hg999_nativeViewportGapKey;
-static char axs_hg999_lastControlInsetKey;
 static char axs_hg999_playerControlGeometryKey;
 static char axs_hg999_playerRenderBindingKey;
 static char axs_hg999_playerRenderGuardKey;
+static char axs_hg999_shortVideoAdAppliedStateKey;
+
+static BOOL axs_hg999_reloadShortVideoAdSectionsInList(UIViewController *listController);
+static void axs_hg999_refreshShortVideoAdSectionsIfNeeded(UIViewController *listController);
+static UIViewController *axs_hg999_visibleShortVideoListForAdRefresh(
+    SSTabBarController *root);
+static void axs_hg999_refreshVisiblePlayerRenderCells(UIViewController *listController);
 
 // 获取红果当前根标签栏控制器。
 static SSTabBarController *axs_hg999_layoutRootTabBarController(void) {
@@ -24,21 +31,52 @@ static SSTabBarController *axs_hg999_layoutRootTabBarController(void) {
 static UIViewController *axs_hg999_findVideoFeedController(UIViewController *controller,
                                                             NSUInteger depth);
 
-// 查找红果当前选中“首页”标签下已加载的竖屏视频 Feed。
-// 若 HG999 子设置页压在首页导航栈上，root.selectedViewController 可能是设置页，
-// 但 isBottomFeedTab 仍指向首页；必须从根控制器子树取回 Feed，才能在切换开关后立即刷新。
+// 压入分集播放页后，根标签仍指向首页；外层导航栈才决定当前页面归属。
+static UIViewController *axs_hg999_rootNavigationHost(SSTabBarController *root) {
+    UINavigationController *navigation = root.navigationController;
+    return [navigation.viewControllers containsObject:root] ? navigation.topViewController : root;
+}
+
+static UIViewController *axs_hg999_selectedTabTopController(SSTabBarController *root) {
+    UIViewController *selected = root.selectedViewController;
+    if ([selected isKindOfClass:[UINavigationController class]]) {
+        return ((UINavigationController *)selected).topViewController;
+    }
+    UINavigationController *navigation = selected.navigationController;
+    return navigation && [navigation.viewControllers containsObject:selected]
+        ? navigation.topViewController : selected;
+}
+
+static UIViewController *axs_hg999_activeEpisodeListController(void) {
+    SSTabBarController *root = axs_hg999_layoutRootTabBarController();
+    UIViewController *top = axs_hg999_rootNavigationHost(root);
+    Class listClass = objc_getClass("FQVShortVideoListViewController");
+    if (!listClass || ![top isKindOfClass:listClass] || !top.viewIfLoaded.window) {
+        return nil;
+    }
+    CGSize size = top.view.bounds.size;
+    return size.width > 0.0 && size.height > size.width ? top : nil;
+}
+
+// 只认底栏实际选中的页面；isBottomFeedTab 在其他底栏页也可能为真。
 static UIViewController *axs_hg999_homePortraitFeedController(void) {
     SSTabBarController *tabController = axs_hg999_layoutRootTabBarController();
-    if (!tabController || !tabController.isBottomFeedTab) {
+    UIViewController *host = axs_hg999_rootNavigationHost(tabController);
+    if (host != tabController && ![host isKindOfClass:[AxsHG999SettingsViewController class]]) {
         return nil;
     }
-
-    UIViewController *feedController = axs_hg999_findVideoFeedController(tabController, 0);
-    if (!feedController || !feedController.isViewLoaded) {
+    UIViewController *selected = axs_hg999_selectedTabTopController(tabController);
+    Class feedClass = objc_getClass("SSVideoSeriesFeedViewController");
+    UINavigationController *navigation = selected.navigationController;
+    // 只有 HG999 设置覆盖的原首页导航栈允许从栈底刷新，其他详情页不回找缓存首页。
+    if ([selected isKindOfClass:[AxsHG999SettingsViewController class]]) {
+        selected = navigation.viewControllers.firstObject;
+    }
+    if (!feedClass || ![selected isKindOfClass:feedClass] || !selected.isViewLoaded) {
         return nil;
     }
-    CGSize size = feedController.view.bounds.size;
-    return size.height > size.width ? feedController : nil;
+    CGSize size = selected.view.bounds.size;
+    return size.height > size.width ? selected : nil;
 }
 // 搜索已加载的首页视频流，用于在非首页页面关闭开关时恢复原布局。
 static UIViewController *axs_hg999_findVideoFeedController(UIViewController *controller,
@@ -248,9 +286,12 @@ static BOOL axs_hg999_videoPlayerCellIsPortrait(UIView *cellView) {
     return NO;
 }
 
+static NSString *axs_hg999_viewportHeightKey(CGSize size) {
+    return [NSString stringWithFormat:@"%.1f-%.1f", size.width, size.height];
+}
+
 // 按方向保存原生列表高度，用于关闭开关时精确恢复。
-static NSMutableDictionary *axs_hg999_viewportHeightMap(
-    UIViewController *listController, CGSize boundsSize) {
+static NSMutableDictionary *axs_hg999_viewportHeightMap(UIViewController *listController) {
     NSMutableDictionary *map = objc_getAssociatedObject(
         listController, &axs_hg999_nativeViewportHeightsKey);
     if (!map) {
@@ -258,12 +299,27 @@ static NSMutableDictionary *axs_hg999_viewportHeightMap(
         objc_setAssociatedObject(listController, &axs_hg999_nativeViewportHeightsKey,
                                  map, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    NSString *key = [NSString stringWithFormat:@"%.1f-%.1f",
-                     boundsSize.width, boundsSize.height];
-    if (!map[key]) {
-        map[key] = @(0.0);
+    return map;
+}
+
+static NSMutableDictionary *axs_hg999_viewportAppliedHeightMap(
+    UIViewController *listController) {
+    NSMutableDictionary *map = objc_getAssociatedObject(
+        listController, &axs_hg999_nativeViewportAppliedHeightsKey);
+    if (!map) {
+        map = [NSMutableDictionary dictionary];
+        objc_setAssociatedObject(listController, &axs_hg999_nativeViewportAppliedHeightsKey,
+                                 map, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return map;
+}
+
+static CGFloat axs_hg999_savedNativeViewportHeight(UIViewController *listController) {
+    if (!listController.isViewLoaded) {
+        return 0.0;
+    }
+    NSDictionary *map = objc_getAssociatedObject(listController, &axs_hg999_nativeViewportHeightsKey);
+    return [map[axs_hg999_viewportHeightKey(listController.view.bounds.size)] doubleValue];
 }
 
 // 取得原生视频内容与底栏之间的保留间距，并跨尺寸方向复用。
@@ -346,16 +402,49 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
 
     CGRect frame = collectionView.frame;
     CGSize boundsSize = listController.view.bounds.size;
-    if (boundsSize.height <= boundsSize.width) {
+    if (!axs_hg999_videoSizeIsPortrait(boundsSize.width, boundsSize.height)) {
         return;
     }
-    NSMutableDictionary *heightMap =
-        axs_hg999_viewportHeightMap(listController, boundsSize);
-    NSString *key = [NSString stringWithFormat:@"%.1f-%.1f",
-                     boundsSize.width, boundsSize.height];
+    BOOL isActiveList = activeFeedController == feedController &&
+        axs_hg999_findActiveHomeFeedListController(feedController, 0) == listController;
+    BOOL fullscreenRequested =
+        [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
+        axs_hg999_isVideoFullscreenEnabled();
+    NSString *key = axs_hg999_viewportHeightKey(boundsSize);
+    NSMutableDictionary *heightMap = nil;
+    NSMutableDictionary *appliedHeightMap = nil;
+    if (isActiveList) {
+        heightMap = axs_hg999_viewportHeightMap(listController);
+        appliedHeightMap = axs_hg999_viewportAppliedHeightMap(listController);
+    } else {
+        // 关开关时跨标签仅处理有快照且仍由插件写入的已加载列表；不创建缓存或新尺寸。
+        heightMap = objc_getAssociatedObject(listController,
+                                             &axs_hg999_nativeViewportHeightsKey);
+        appliedHeightMap = objc_getAssociatedObject(
+            listController, &axs_hg999_nativeViewportAppliedHeightsKey);
+        CGFloat saved = [heightMap[key] doubleValue];
+        NSNumber *ownedHeight = appliedHeightMap[key];
+        if (fullscreenRequested || saved <= 0.0 || !ownedHeight ||
+            !isfinite(frame.size.height) ||
+            fabs(frame.size.height - ownedHeight.doubleValue) > 0.5) {
+            return;
+        }
+    }
     CGFloat originalHeight = [heightMap[key] doubleValue];
+    NSNumber *lastAppliedHeight = appliedHeightMap[key];
+    if (lastAppliedHeight && isfinite(frame.size.height) && frame.size.height > 0.0 &&
+        frame.size.height <= boundsSize.height + 0.5 &&
+        fabs(frame.size.height - lastAppliedHeight.doubleValue) > 0.5) {
+        // 原生布局后来写了不同高度：更新快照，并放弃旧的插件所有权标记。
+        originalHeight = frame.size.height;
+        heightMap[key] = @(originalHeight);
+        [appliedHeightMap removeObjectForKey:key];
+        if (!isActiveList) {
+            return;
+        }
+    }
     if (originalHeight <= 0.0) {
-        if (frame.size.height <= 0.0) {
+        if (!isActiveList || frame.size.height <= 0.0) {
             return;
         }
         if (frame.size.height < boundsSize.height - 1.0) {
@@ -379,23 +468,27 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
         }
         heightMap[key] = @(originalHeight);
     }
-    BOOL isActiveList = activeFeedController == feedController &&
-        axs_hg999_findActiveHomeFeedListController(feedController, 0) == listController;
-    BOOL enabled = isActiveList &&
-                   [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
-                   axs_hg999_isVideoFullscreenEnabled();
+    BOOL enabled = isActiveList && fullscreenRequested;
     CGFloat targetHeight = enabled ? boundsSize.height : originalHeight;
     if (targetHeight <= 0.0) {
         targetHeight = frame.size.height;
     }
     if (fabs(frame.size.height - targetHeight) <= 0.5) {
+        if (!enabled) {
+            [appliedHeightMap removeObjectForKey:key];
+        }
         return;
     }
 
-    NSIndexPath *currentIndexPath =
-        axs_hg999_currentVideoIndexPath(collectionView);
+    NSIndexPath *currentIndexPath = isActiveList
+        ? axs_hg999_currentVideoIndexPath(collectionView) : nil;
     frame.size.height = targetHeight;
     collectionView.frame = frame;
+    if (enabled) {
+        appliedHeightMap[key] = @(targetHeight);
+    } else {
+        [appliedHeightMap removeObjectForKey:key];
+    }
     [collectionView.collectionViewLayout invalidateLayout];
     [collectionView setNeedsLayout];
     [collectionView layoutIfNeeded];
@@ -406,13 +499,8 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
         dispatch_async(dispatch_get_main_queue(), ^{
             UICollectionView *currentCollection = weakCollectionView;
             UIViewController *currentList = weakListController;
-            SSTabBarController *rootController =
-                axs_hg999_layoutRootTabBarController();
-            UIViewController *activeFeedController = axs_hg999_homePortraitFeedController();
-            UIViewController *feedController = rootController
-                ? axs_hg999_findVideoFeedController(rootController, 0) : nil;
-            if (!currentCollection || !currentList || !feedController ||
-                activeFeedController != feedController ||
+            UIViewController *feedController = axs_hg999_homePortraitFeedController();
+            if (!currentCollection || !currentList ||
                 axs_hg999_findActiveHomeFeedListController(feedController, 0) != currentList) {
                 return;
             }
@@ -433,30 +521,29 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     UIViewController *listController = (UIViewController *)self;
-    SSTabBarController *rootController = axs_hg999_layoutRootTabBarController();
-    UIViewController *feedController = rootController
-        ? axs_hg999_findVideoFeedController(rootController, 0) : nil;
-    UIViewController *activeFeedController = axs_hg999_homePortraitFeedController();
-    UIViewController *activeListController = activeFeedController
-        ? axs_hg999_findActiveHomeFeedListController(feedController, 0) : nil;
-    if (feedController && activeFeedController == feedController &&
-        activeListController == listController &&
-        [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
-        axs_hg999_isVideoFullscreenEnabled()) {
-        axs_hg999_refreshVideoFeedLayout();
+    SSTabBarController *root = axs_hg999_layoutRootTabBarController();
+    if (root && axs_hg999_visibleShortVideoListForAdRefresh(root) == listController) {
+        axs_hg999_refreshShortVideoAdSectionsIfNeeded(listController);
     }
+    UIViewController *activeListController = axs_hg999_findActiveHomeFeedListController(
+        axs_hg999_homePortraitFeedController(), 0);
+    if (activeListController == listController) {
+        axs_hg999_refreshVideoFeedLayout();
+    } else if (axs_hg999_activeEpisodeListController() == listController) {
+        // 也在功能关闭时协调：这会撤销旧 surface-only frame，而不会碰选集控件。
+        axs_hg999_refreshVisiblePlayerRenderCells(listController);
+    }
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    %orig;
+    // 导航栈已离开此列表后，收回其可见 cell 的插件几何；旧 owner 不再保留快照。
+    axs_hg999_refreshVisiblePlayerRenderCells((UIViewController *)self);
 }
 
 - (void)viewDidLayoutSubviews {
     %orig;
-    UIViewController *listController = (UIViewController *)self;
-    SSTabBarController *tabController = axs_hg999_layoutRootTabBarController();
-    UIViewController *feedController = tabController
-        ? axs_hg999_findVideoFeedController(tabController, 0) : nil;
-    if (feedController &&
-        axs_hg999_isHomeFeedListController(listController, feedController)) {
-        axs_hg999_updateVideoListViewport(listController);
-    }
+    axs_hg999_updateVideoListViewport((UIViewController *)self);
 }
 
 %end
@@ -490,6 +577,7 @@ static AxsHG999PlayerRenderAction axs_hg999_playerRenderAction(BOOL active, BOOL
 @property (nonatomic, weak) UIView *containerSuperview;
 @property (nonatomic, weak) UIView *renderView;
 @property (nonatomic, weak) UIView *renderSuperview;
+@property (nonatomic, assign) BOOL surfaceOnly;
 @property (nonatomic, assign) AxsHG999PlayerRects baseline;
 @property (nonatomic, assign) AxsHG999PlayerRects applied;
 @end
@@ -572,9 +660,13 @@ static CGRect axs_hg999_fullscreenRenderRect(CGRect cellBounds) {
     return CGRectMake(0.0, 0.0, cellBounds.size.width, cellBounds.size.height);
 }
 
+static id axs_hg999_objectForSelector(id object, SEL selector) {
+    return [object respondsToSelector:selector]
+        ? ((id (*)(id, SEL))objc_msgSend)(object, selector) : nil;
+}
+
 static UIView *axs_hg999_renderViewForSelector(UIView *view, SEL selector) {
-    return [view respondsToSelector:selector]
-        ? ((id (*)(id, SEL))objc_msgSend)(view, selector) : nil;
+    return axs_hg999_objectForSelector(view, selector);
 }
 
 static BOOL axs_hg999_playerBelongsToCell(UIView *cellView, UIView *mediaContainer,
@@ -645,12 +737,39 @@ static void axs_hg999_restorePlayerRenderFrame(UIView *view, CGRect baseline, CG
     }
 }
 
+static BOOL axs_hg999_canRestoreEpisodeSurface(BOOL ownsBinding,
+                                                   BOOL surfaceOnly,
+                                                   BOOL sameRenderer,
+                                                   BOOL sameSuperview) {
+    return ownsBinding && surfaceOnly && sameRenderer && sameSuperview;
+}
+
+static void axs_hg999_restoreEpisodeRenderGeometry(AxsHG999PlayerRenderBinding *binding,
+                                                     AxsHG999PlayerRenderGeometry *state) {
+    UIView *playerView = binding.player;
+    UIView *renderView = axs_hg999_renderViewForSelector(playerView, @selector(playerView));
+    BOOL ownsBinding = playerView &&
+        axs_hg999_playerRenderBinding(playerView) == binding;
+    BOOL sameRenderer = renderView && renderView == state.renderView;
+    BOOL sameSuperview = state.renderSuperview == playerView &&
+        renderView.superview == state.renderSuperview;
+    if (axs_hg999_canRestoreEpisodeSurface(ownsBinding, state.surfaceOnly,
+                                            sameRenderer, sameSuperview)) {
+        axs_hg999_restorePlayerRenderFrame(renderView, state.baseline.renderFrame,
+                                         state.applied.renderFrame);
+    }
+}
+
 static void axs_hg999_restorePlayerRenderGeometry(AxsHG999PlayerRenderBinding *binding) {
     AxsHG999PlayerRenderGeometry *state = binding.geometry;
     binding.geometry = nil;
     UIView *owner = binding.owner;
     UIView *playerView = binding.player;
     if (!state || !playerView || axs_hg999_playerRenderBinding(playerView) != binding) {
+        return;
+    }
+    if (state.surfaceOnly) {
+        axs_hg999_restoreEpisodeRenderGeometry(binding, state);
         return;
     }
 
@@ -874,19 +993,112 @@ static void axs_hg999_applyBoundPlayerRenderGeometry(
     }
 }
 
-static BOOL axs_hg999_isActiveHomeFeedCell(UIView *cellView) {
-    SSTabBarController *rootController = axs_hg999_layoutRootTabBarController();
-    UIViewController *feedController = rootController
-        ? axs_hg999_findVideoFeedController(rootController, 0) : nil;
-    UIViewController *activeFeedController = axs_hg999_homePortraitFeedController();
-    UIViewController *activeListController = activeFeedController
-        ? axs_hg999_findActiveHomeFeedListController(feedController, 0) : nil;
-    return rootController && feedController && activeFeedController == feedController &&
-        activeListController && activeListController.isViewLoaded &&
-        [cellView isDescendantOfView:activeListController.view] &&
-        axs_hg999_videoPlayerCellIsPortrait(cellView) &&
-        [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
-        axs_hg999_isVideoFullscreenEnabled();
+// 画面和互动根必须依据同一个当前分类，不能分别使用活动列表和缓存列表。
+static BOOL axs_hg999_isActiveEpisodeCell(UIView *cellView) {
+    SSTabBarController *root = axs_hg999_layoutRootTabBarController();
+    UIViewController *list = axs_hg999_rootNavigationHost(root);
+    Class listClass = objc_getClass("FQVShortVideoListViewController");
+    if (!listClass || ![list isKindOfClass:listClass] || !cellView.window ||
+        cellView.window != list.viewIfLoaded.window ||
+        ![cellView isDescendantOfView:list.view]) {
+        return NO;
+    }
+    UIView *control = axs_hg999_renderViewForSelector(cellView, @selector(vPlayerControlView));
+    Class controlClass = objc_getClass("FQVShortVideoVPlayerSingleSeriesControlView");
+    if (!controlClass || ![control isKindOfClass:controlClass] || control.superview != cellView) {
+        return NO;
+    }
+    id context = axs_hg999_objectForSelector(cellView, NSSelectorFromString(@"listVCContext"));
+    id listPlayer = axs_hg999_objectForSelector(list, NSSelectorFromString(@"listPlayer"));
+    id model = axs_hg999_objectForSelector(cellView, @selector(model));
+    SEL isEpisodeModelSelector = NSSelectorFromString(@"isEpisodeModel");
+    SEL fullScreen = NSSelectorFromString(@"isFullScreen");
+    return context && context == listPlayer &&
+        axs_hg999_objectForSelector(context, @selector(viewController)) == list &&
+        model && [model respondsToSelector:isEpisodeModelSelector] &&
+        ((BOOL (*)(id, SEL))objc_msgSend)(model, isEpisodeModelSelector) &&
+        model == axs_hg999_objectForSelector(context, NSSelectorFromString(@"currentVideoDataModel")) &&
+        [context respondsToSelector:fullScreen] &&
+        !((BOOL (*)(id, SEL))objc_msgSend)(context, fullScreen) &&
+        axs_hg999_videoModelIsPortrait(model);
+}
+
+// 分集原生外层已铺到页底；只填补视频面末端的留空，不改变原点或宽度。
+static CGRect axs_hg999_episodeSurfaceRect(CGRect native, CGRect viewport) {
+    if (!(viewport.size.width > 0.0 && viewport.size.height > viewport.size.width &&
+          native.size.height > 0.0 && native.size.width > 0.0) ||
+        !isfinite(viewport.size.height) || !isfinite(native.size.height) ||
+        !(fabs(native.origin.x - viewport.origin.x) <= 0.5 &&
+          fabs(native.size.width - viewport.size.width) <= 0.5 &&
+          fabs(CGRectGetMinY(native) - CGRectGetMinY(viewport)) <= 0.5)) {
+        return native;
+    }
+    CGFloat gap = CGRectGetMaxY(viewport) - CGRectGetMaxY(native);
+    if (gap > 0.5) {
+        native.size.height += gap;
+    }
+    return native;
+}
+
+static void axs_hg999_applyEpisodeRenderGeometry(AxsHG999PlayerRenderBinding *binding) {
+    UIView *cellView = binding.owner;
+    UIView *playerView = binding.player;
+    UIView *renderView = axs_hg999_renderViewForSelector(playerView, @selector(playerView));
+    Class renderClass = objc_getClass("TTPlayerView");
+    if (!axs_hg999_playerRenderBindingMatches(binding) || !renderClass ||
+        ![renderView isKindOfClass:renderClass] || renderView.superview != playerView ||
+        renderView.layer.mask || playerView.layer.mask ||
+        !CGAffineTransformIsIdentity(renderView.transform) ||
+        !CGAffineTransformIsIdentity(playerView.transform) ||
+        !CGRectEqualToRect([cellView convertRect:cellView.bounds toView:playerView], playerView.bounds)) {
+        axs_hg999_restorePlayerRenderGeometry(binding);
+        return;
+    }
+    AxsHG999PlayerRenderGeometry *state = binding.geometry;
+    if (state && (state.renderView != renderView || state.renderSuperview != playerView)) {
+        axs_hg999_restorePlayerRenderGeometry(binding);
+        state = nil;
+    }
+    CGRect current = renderView.frame;
+    CGRect baseline = state ? axs_hg999_originalPlayerRect(state.baseline.renderFrame,
+                                    state.applied.renderFrame, current) : current;
+    CGRect target = axs_hg999_episodeSurfaceRect(baseline, playerView.bounds);
+    if (CGRectEqualToRect(baseline, target)) {
+        axs_hg999_restorePlayerRenderGeometry(binding);
+        return;
+    }
+    if (!state) {
+        state = [AxsHG999PlayerRenderGeometry new];
+        state.surfaceOnly = YES;
+        state.renderView = renderView;
+        state.renderSuperview = playerView;
+        binding.geometry = state;
+    }
+    AxsHG999PlayerRects saved = state.baseline;
+    AxsHG999PlayerRects written = state.applied;
+    saved.renderFrame = baseline;
+    written.renderFrame = target;
+    state.baseline = saved;
+    state.applied = written;
+    if (!CGRectEqualToRect(current, target)) {
+        renderView.frame = target;
+        [renderView setNeedsLayout];
+        [renderView layoutIfNeeded];
+    }
+}
+
+static UIViewController *axs_hg999_fullscreenHomeListForCell(UIView *cellView) {
+    if (![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
+        !axs_hg999_isVideoFullscreenEnabled()) {
+        return nil;
+    }
+    UIViewController *listController = axs_hg999_findActiveHomeFeedListController(
+        axs_hg999_homePortraitFeedController(), 0);
+    if (!listController.isViewLoaded || ![cellView isDescendantOfView:listController.view] ||
+        !axs_hg999_videoPlayerCellIsPortrait(cellView)) {
+        return nil;
+    }
+    return listController;
 }
 
 // cell布局与原生播放器晚布局均从此处决策；仅几何确实改变时才创建快照。
@@ -903,7 +1115,10 @@ static void axs_hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRes
     if (!guard) {
         guard = axs_hg999_playerRenderGuard(playerView);
     }
-    BOOL active = !forceRestore && axs_hg999_isActiveHomeFeedCell(cellView);
+    BOOL episode = !forceRestore &&
+        [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
+        axs_hg999_isVideoFullscreenEnabled() && axs_hg999_isActiveEpisodeCell(cellView);
+    BOOL active = !forceRestore && (episode || axs_hg999_fullscreenHomeListForCell(cellView));
     BOOL bindingIsCurrent = binding && binding.owner == cellView &&
         binding.player == playerView && binding.mediaContainer == mediaContainer &&
         axs_hg999_playerRenderBindingMatches(binding);
@@ -957,7 +1172,14 @@ static void axs_hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRes
     objc_setAssociatedObject(playerView, &axs_hg999_playerRenderGuardKey, binding,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     @try {
-        axs_hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted);
+        if (binding.geometry && binding.geometry.surfaceOnly != episode) {
+            axs_hg999_restorePlayerRenderGeometry(binding);
+        }
+        if (episode) {
+            axs_hg999_applyEpisodeRenderGeometry(binding);
+        } else {
+            axs_hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted);
+        }
     } @finally {
         if (axs_hg999_playerRenderGuard(cellView) == binding) {
             objc_setAssociatedObject(cellView, &axs_hg999_playerRenderGuardKey, nil,
@@ -1043,6 +1265,7 @@ static void axs_hg999_restoreCellControlGeometry(UIView *cellView) {
     }
     UIView *controlView = state.controlView;
     BOOL sameBinding = state.owner == cellView && controlView &&
+                       [controlView isDescendantOfView:cellView] &&
                        controlView.superview == state.superview && state.superview;
     if (state.hasApplied && sameBinding &&
         axs_hg999_shouldRestorePlayerControlRect(state.cellBounds, cellView.bounds,
@@ -1111,79 +1334,48 @@ static void axs_hg999_applyPlayerControlGeometry(UIView *cellView,
     [controlView layoutIfNeeded];
 }
 
-static void axs_hg999_restorePlayerControlInset(UIView *controlView) {
-    if (!controlView) {
+// 回首页可能只有列表出现回调；该回调和 cell 原生布局走同一次画面与控件协调。
+static void axs_hg999_reconcilePlayerCellLayout(UIView *cellView) {
+    AxsHG999PlayerRenderBinding *guard = axs_hg999_playerRenderGuard(cellView);
+    if (guard.applying || axs_hg999_playerRenderBinding(cellView).recycling) {
         return;
     }
-    NSNumber *previousInset = objc_getAssociatedObject(
-        controlView, &axs_hg999_lastControlInsetKey);
-    SEL setInsetSelector = @selector(setContentInsetBottom:);
-    if (!previousInset || ![controlView respondsToSelector:setInsetSelector]) {
+    axs_hg999_coordinateCellPlayerRender(cellView, NO, NO);
+
+    UIViewController *listController = axs_hg999_fullscreenHomeListForCell(cellView);
+    CGFloat originalHeight = axs_hg999_savedNativeViewportHeight(listController);
+    if (originalHeight <= 0.0 || cellView.bounds.size.height <= originalHeight + 0.5) {
+        axs_hg999_restoreCellControlGeometry(cellView);
         return;
     }
-    if (fabs(previousInset.doubleValue) > 0.5) {
-        ((void (*)(id, SEL, double))objc_msgSend)(controlView, setInsetSelector, 0.0);
+    UIView *controlView = axs_hg999_renderViewForSelector(cellView, @selector(vPlayerControlView));
+    if (!controlView || ![controlView isDescendantOfView:cellView]) {
+        axs_hg999_restoreCellControlGeometry(cellView);
+        return;
     }
-    objc_setAssociatedObject(controlView, &axs_hg999_lastControlInsetKey, @(0.0),
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight);
 }
 
-// 视频 cell 加高后只扩展视频画面，互动控件仍停在透明底栏上方。
 %hook FQVShortVideoPlayerCellView
 
 - (void)layoutSubviews {
     %orig;
+    axs_hg999_reconcilePlayerCellLayout((UIView *)self);
+}
+
+- (void)modelDidDisplay {
+    %orig;
     UIView *cellView = (UIView *)self;
-    SSTabBarController *rootController = axs_hg999_layoutRootTabBarController();
-    UIViewController *feedController = rootController
-        ? axs_hg999_findVideoFeedController(rootController, 0) : nil;
-    UIViewController *activeFeedController = axs_hg999_homePortraitFeedController();
-    UIViewController *listController = feedController
-        ? axs_hg999_findHomeFeedListController(feedController, feedController, 0) : nil;
-    BOOL isHomeFeedCell = rootController && feedController && listController &&
-        listController.isViewLoaded &&
-        [cellView isDescendantOfView:listController.view];
-    BOOL enabled = isHomeFeedCell && activeFeedController == feedController &&
-                   [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
-                   axs_hg999_isVideoFullscreenEnabled();
-    if (!enabled) {
-        // %orig has already run; release only a still-owned overlay clamp.
-        axs_hg999_restoreCellControlGeometry(cellView);
+    if (axs_hg999_playerRenderBinding(cellView) || axs_hg999_isActiveEpisodeCell(cellView)) {
+        axs_hg999_reconcilePlayerCellLayout(cellView);
     }
+}
 
-    axs_hg999_coordinateCellPlayerRender(cellView, NO, NO);
-
-    UIView *controlView =
-        ((id (*)(id, SEL))objc_msgSend)(self, @selector(vPlayerControlView));
-    if (controlView) {
-        CGFloat originalHeight = 0.0;
-        if (listController && listController.isViewLoaded) {
-            NSMutableDictionary *heightMap = axs_hg999_viewportHeightMap(
-                listController, listController.view.bounds.size);
-            NSString *key = [NSString stringWithFormat:@"%.1f-%.1f",
-                             listController.view.bounds.size.width,
-                             listController.view.bounds.size.height];
-            originalHeight = [heightMap[key] doubleValue];
-        }
-        CGFloat bottomInset = enabled && originalHeight > 0.0
-            ? MAX(0.0, cellView.bounds.size.height - originalHeight)
-            : 0.0;
-        if (enabled && originalHeight > 0.0) {
-            axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight);
-            // The root is now clamped to the native viewport. A positive delta here
-            // would apply the old 90pt compensation a second time, so clear it.
-            bottomInset = 0.0;
-        }
-        NSNumber *previousInset = objc_getAssociatedObject(
-            controlView, &axs_hg999_lastControlInsetKey);
-        if ([controlView respondsToSelector:@selector(setContentInsetBottom:)] &&
-            (enabled || previousInset) &&
-            (!previousInset || fabs(previousInset.doubleValue - bottomInset) > 0.5)) {
-            ((void (*)(id, SEL, double))objc_msgSend)(
-                controlView, @selector(setContentInsetBottom:), bottomInset);
-            objc_setAssociatedObject(controlView, &axs_hg999_lastControlInsetKey,
-                                     @(bottomInset), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
+- (void)didMoveToWindow {
+    %orig;
+    UIView *cellView = (UIView *)self;
+    if (!cellView.window && axs_hg999_playerRenderBinding(cellView)) {
+        axs_hg999_reconcilePlayerCellLayout(cellView);
     }
 }
 
@@ -1193,9 +1385,6 @@ static void axs_hg999_restorePlayerControlInset(UIView *controlView) {
         axs_hg999_playerRenderBinding(cellView);
     axs_hg999_coordinateCellPlayerRender(cellView, YES, NO);
     axs_hg999_restoreCellControlGeometry(cellView);
-    UIView *controlView =
-        ((id (*)(id, SEL))objc_msgSend)(self, @selector(vPlayerControlView));
-    axs_hg999_restorePlayerControlInset(controlView);
     @try {
         %orig;
     } @finally {
@@ -1210,7 +1399,64 @@ static void axs_hg999_restorePlayerControlInset(UIView *controlView) {
 
 %end
 
+static BOOL axs_hg999_isShortVideoAdInsertPage(FQVShortVideoListPageSectionController *section) {
+    if (!section || !axs_hg999_isShortVideoAdFilterEnabled()) {
+        return NO;
+    }
+
+    Class pageModelClass = objc_getClass("FQVShortVideoListPageModel");
+    SEL modelSelector = NSSelectorFromString(@"model");
+    if (!pageModelClass || ![(id)section respondsToSelector:modelSelector]) {
+        return NO;
+    }
+    id pageModel = ((id (*)(id, SEL))objc_msgSend)((id)section, modelSelector);
+    SEL collectionContextSelector = NSSelectorFromString(@"collectionContext");
+    id collectionContext = [(id)section respondsToSelector:collectionContextSelector]
+        ? ((id (*)(id, SEL))objc_msgSend)((id)section, collectionContextSelector) : nil;
+    UIViewController *listController = collectionContext
+        ? ((id (*)(id, SEL))objc_msgSend)(collectionContext, @selector(viewController)) : nil;
+    Class listClass = objc_getClass("FQVShortVideoListViewController");
+    if (![pageModel isKindOfClass:pageModelClass] || !listClass ||
+        ![listController isKindOfClass:listClass]) {
+        return NO;
+    }
+
+    SEL isInsertSelector = NSSelectorFromString(@"isInsertPageModel");
+    SEL getInsertSelector = NSSelectorFromString(@"getInsertModel");
+    if (![pageModel respondsToSelector:isInsertSelector] ||
+        !((BOOL (*)(id, SEL))objc_msgSend)(pageModel, isInsertSelector) ||
+        ![pageModel respondsToSelector:getInsertSelector]) {
+        return NO;
+    }
+
+    id insertModel = ((id (*)(id, SEL))objc_msgSend)(pageModel, getInsertSelector);
+    Class insertClass = objc_getClass("SSShortVideoInsertModel");
+    Class materielClass = objc_getClass("BDADShortVideoAdMaterielData");
+    SEL materielSelector = NSSelectorFromString(@"materielData");
+    if (!insertClass || !materielClass || ![insertModel isKindOfClass:insertClass] ||
+        ![insertModel respondsToSelector:materielSelector]) {
+        return NO;
+    }
+
+    id materiel = ((id (*)(id, SEL))objc_msgSend)(insertModel, materielSelector);
+    SEL emptySelector = NSSelectorFromString(@"isEmpty");
+    if (![materiel isKindOfClass:materielClass] ||
+        ![materiel respondsToSelector:emptySelector]) {
+        return NO;
+    }
+    return !((BOOL (*)(id, SEL))objc_msgSend)(materiel, emptySelector);
+}
+
 // IGList 以 collectionContext 的容器大小作为视频分页高度；跟随整屏视口重算。
+%hook FQVShortVideoListPageSectionController
+
+- (NSInteger)numberOfItems {
+    NSInteger originalCount = %orig;
+    return axs_hg999_isShortVideoAdInsertPage(self) ? 0 : originalCount;
+}
+
+%end
+
 %hook FQVShortVideoSectionController
 
 - (CGSize)sizeForItemAtIndex:(NSInteger)index {
@@ -1245,7 +1491,7 @@ static void axs_hg999_reconcileVisiblePlayerCell(UIView *view, Class playerCellC
         return;
     }
     if ([view isKindOfClass:playerCellClass]) {
-        axs_hg999_coordinateCellPlayerRender(view, NO, NO);
+        axs_hg999_reconcilePlayerCellLayout(view);
         return;
     }
     for (UIView *child in view.subviews) {
@@ -1268,35 +1514,181 @@ static void axs_hg999_refreshVisiblePlayerRenderCells(UIViewController *listCont
     }
 }
 
+static BOOL axs_hg999_reloadShortVideoAdSectionsInList(UIViewController *listController) {
+    if (!listController.isViewLoaded) {
+        return NO;
+    }
+    UICollectionView *collection =
+        axs_hg999_findVideoCollectionView(listController.view, 0);
+    id adapter = collection.dataSource;
+    SEL reloadSelector = NSSelectorFromString(@"reloadDataWithCompletion:");
+    if (![adapter respondsToSelector:reloadSelector]) {
+        return NO;
+    }
+    ((void (*)(id, SEL, id))objc_msgSend)(adapter, reloadSelector, nil);
+    return YES;
+}
+
+// 每个列表记住最近一次 adapter 展示状态；未显示时留待其唯一的出现回调再同步。
+static void axs_hg999_refreshShortVideoAdSectionsIfNeeded(
+    UIViewController *listController) {
+    if (!listController.isViewLoaded || !listController.view.window) {
+        return;
+    }
+    BOOL enabled = axs_hg999_isShortVideoAdFilterEnabled();
+    NSNumber *previous = objc_getAssociatedObject(
+        listController, &axs_hg999_shortVideoAdAppliedStateKey);
+    if (previous && previous.boolValue == enabled) {
+        return;
+    }
+    // 未记录且关闭代表未应用过滤，原生列表已是该状态，不必无谓 reload。
+    if (!previous && !enabled) {
+        objc_setAssociatedObject(listController, &axs_hg999_shortVideoAdAppliedStateKey,
+                                 @NO, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (!axs_hg999_reloadShortVideoAdSectionsInList(listController)) {
+        return;
+    }
+    objc_setAssociatedObject(listController, &axs_hg999_shortVideoAdAppliedStateKey,
+                             @(enabled), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static UIWindow *axs_hg999_expectedVideoWindow(SSTabBarController *root) {
+    UIWindow *window = root.navigationController.viewIfLoaded.window;
+    if (!window) {
+        window = root.viewIfLoaded.window;
+    }
+    return window ?: UIApplication.sharedApplication.keyWindow;
+}
+
+static BOOL axs_hg999_isVisibleShortVideoList(UIViewController *list,
+                                                SSTabBarController *root) {
+    UIView *view = list.viewIfLoaded;
+    UIWindow *window = axs_hg999_expectedVideoWindow(root);
+    if (!list || !view || !view.window || !window || view.window != window) {
+        return NO;
+    }
+    CGRect visible = [view convertRect:view.bounds toView:window];
+    for (UIView *ancestor = view; ancestor && ancestor != window;
+         ancestor = ancestor.superview) {
+        if (ancestor.hidden || ancestor.alpha <= 0.01) {
+            return NO;
+        }
+        if (ancestor.clipsToBounds) {
+            CGRect clip = [ancestor convertRect:ancestor.bounds toView:window];
+            visible = CGRectIntersection(visible, clip);
+        }
+    }
+    return !CGRectIsEmpty(CGRectIntersection(visible, window.bounds));
+}
+
+static void axs_hg999_collectVisibleShortVideoLists(
+    UIViewController *controller, SSTabBarController *root, NSUInteger depth,
+    NSMutableArray<UIViewController *> *matches) {
+    UIWindow *window = axs_hg999_expectedVideoWindow(root);
+    if (!controller || depth > 10 || !controller.isViewLoaded || !window ||
+        controller.view.window != window) {
+        return;
+    }
+    Class listClass = objc_getClass("FQVShortVideoListViewController");
+    if (listClass && [controller isKindOfClass:listClass]) {
+        if (axs_hg999_isVisibleShortVideoList(controller, root) &&
+            ![matches containsObject:controller]) {
+            [matches addObject:controller];
+        }
+        return;
+    }
+    for (UIViewController *child in controller.childViewControllers) {
+        axs_hg999_collectVisibleShortVideoLists(child, root, depth + 1, matches);
+    }
+}
+
+static UIViewController *axs_hg999_uniqueVisibleShortVideoList(
+    UIViewController *controller, SSTabBarController *root) {
+    NSMutableArray<UIViewController *> *matches = [NSMutableArray array];
+    axs_hg999_collectVisibleShortVideoLists(controller, root, 0, matches);
+    return matches.count == 1 ? matches.firstObject : nil;
+}
+
+static UIViewController *axs_hg999_visibleShortVideoListForAdRefresh(
+    SSTabBarController *root) {
+    Class listClass = objc_getClass("FQVShortVideoListViewController");
+    Class feedClass = objc_getClass("SSVideoSeriesFeedViewController");
+    UIViewController *rootTop = axs_hg999_rootNavigationHost(root);
+    if (rootTop != root) {
+        if (listClass && [rootTop isKindOfClass:listClass]) {
+            return axs_hg999_isVisibleShortVideoList(rootTop, root) ? rootTop : nil;
+        }
+        if ([rootTop isKindOfClass:[AxsHG999SettingsViewController class]]) {
+            return nil;
+        }
+        // 仅在当前导航顶层容器内找唯一可见子列表，不扫旧栈或缓存页面。
+        return axs_hg999_uniqueVisibleShortVideoList(rootTop, root);
+    }
+
+    UIViewController *selected = axs_hg999_selectedTabTopController(root);
+    if (listClass && [selected isKindOfClass:listClass]) {
+        return axs_hg999_isVisibleShortVideoList(selected, root) ? selected : nil;
+    }
+    if (feedClass && [selected isKindOfClass:feedClass]) {
+        UIViewController *activeList = axs_hg999_findActiveHomeFeedListController(selected, 0);
+        return axs_hg999_isVisibleShortVideoList(activeList, root) ? activeList : nil;
+    }
+    // 商城等真实选中容器可能嵌有短视频子列表；仅接受唯一确实可见的一项。
+    return axs_hg999_uniqueVisibleShortVideoList(selected, root);
+}
+
+void axs_hg999_refreshShortVideoAdFilter(void) {
+    void (^refresh)(void) = ^{
+        SSTabBarController *root = axs_hg999_layoutRootTabBarController();
+        UIViewController *list = root
+            ? axs_hg999_visibleShortVideoListForAdRefresh(root) : nil;
+        if (list) {
+            axs_hg999_refreshShortVideoAdSectionsIfNeeded(list);
+        }
+    };
+    if ([NSThread isMainThread]) refresh();
+    else dispatch_async(dispatch_get_main_queue(), refresh);
+}
+
 // 设置开关或返回首页后请求当前短视频列表和可见竖屏 renderer 重新布局。
 void axs_hg999_refreshVideoFeedLayout(void) {
     void (^refresh)(void) = ^{
-        SSTabBarController *rootController = axs_hg999_layoutRootTabBarController();
+        SSTabBarController *root = axs_hg999_layoutRootTabBarController();
+        UIViewController *episode = axs_hg999_activeEpisodeListController();
+        if (episode) {
+            axs_hg999_refreshVisiblePlayerRenderCells(episode);
+        }
         UIViewController *activeFeedController = axs_hg999_homePortraitFeedController();
         UIViewController *feedController = activeFeedController ?:
-            (rootController ? axs_hg999_findVideoFeedController(rootController, 0) : nil);
+            (root ? axs_hg999_findVideoFeedController(root, 0) : nil);
         if (!feedController) {
             return;
         }
-        UIViewController *listController = activeFeedController
-            ? axs_hg999_findActiveHomeFeedListController(feedController, 0)
-            : axs_hg999_findHomeFeedListController(feedController, feedController, 0);
-        if (listController.isViewLoaded) {
+        UIViewController *listController =
+            axs_hg999_findActiveHomeFeedListController(feedController, 0);
+        if (!listController.isViewLoaded) {
+            return;
+        }
+        if (activeFeedController) {
             [listController.view setNeedsLayout];
             [listController.view layoutIfNeeded];
-            axs_hg999_updateVideoListViewport(listController);
+        }
+        axs_hg999_updateVideoListViewport(listController);
 
-            BOOL fullscreenPortraitFeed = activeFeedController == feedController &&
-                [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
-                axs_hg999_isVideoFullscreenEnabled();
-            if (fullscreenPortraitFeed) {
-                UICollectionView *collectionView =
-                    axs_hg999_findVideoCollectionView(listController.view, 0);
-                [collectionView.collectionViewLayout invalidateLayout];
-                [collectionView setNeedsLayout];
-                [collectionView layoutIfNeeded];
-                axs_hg999_refreshVisiblePlayerRenderCells(listController);
-            }
+        BOOL fullscreenPortraitFeed = activeFeedController &&
+            [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
+            axs_hg999_isVideoFullscreenEnabled();
+        if (fullscreenPortraitFeed) {
+            UICollectionView *collectionView =
+                axs_hg999_findVideoCollectionView(listController.view, 0);
+            [collectionView.collectionViewLayout invalidateLayout];
+            [collectionView setNeedsLayout];
+            [collectionView layoutIfNeeded];
+        }
+        if (activeFeedController) {
+            axs_hg999_refreshVisiblePlayerRenderCells(listController);
         }
     };
     if ([NSThread isMainThread]) {

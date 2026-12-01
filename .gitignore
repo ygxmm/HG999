@@ -1,5 +1,6 @@
-# 本机研究头文件包超过 GitHub 单文件限制，继续保留在设备本地。
+# 本机研究头文件包超过 GitHub 单文件限制，继续保留在设备本地；旧版 7.4.5 和当前新版均不提交。
 /Research/Headers/RedFruit-7.4.5-all-classes.zip
+/Research/Headers/tz-红果短剧-Debug-all-classes-1796084075.zip
 
 # 本地故障复盘记录不属于公开源码。
 /.learnings/

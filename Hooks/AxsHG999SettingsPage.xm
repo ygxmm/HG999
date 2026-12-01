@@ -20,7 +20,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 2 : 0;
+    return section == 0 ? 4 : 0;
 }
 
 - (void)settingSwitchChanged:(UISwitch *)sender {
@@ -29,6 +29,10 @@
         saved = axs_hg999_setVideoFullscreenEnabled(sender.isOn);
     } else if (sender.tag == 1) {
         saved = axs_hg999_setTabBarBackgroundTransparent(sender.isOn);
+    } else if (sender.tag == 2) {
+        saved = axs_hg999_setShortVideoAdFilterEnabled(sender.isOn);
+    } else if (sender.tag == 3) {
+        saved = axs_hg999_setLiveFilterEnabled(sender.isOn);
     }
     if (!saved) {
         [sender setOn:!sender.isOn animated:YES];
@@ -37,7 +41,7 @@
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section != 0 || indexPath.row < 0 || indexPath.row > 1) {
+    if (indexPath.section != 0 || indexPath.row < 0 || indexPath.row > 3) {
         return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
                                       reuseIdentifier:nil];
     }
@@ -63,9 +67,15 @@
     if (indexPath.row == 0) {
         cell.textLabel.text = @"视频全屏播放";
         [toggle setOn:axs_hg999_isVideoFullscreenEnabled() animated:NO];
-    } else {
+    } else if (indexPath.row == 1) {
         cell.textLabel.text = @"底栏背景透明";
         [toggle setOn:axs_hg999_isTabBarBackgroundTransparent() animated:NO];
+    } else if (indexPath.row == 2) {
+        cell.textLabel.text = @"过滤短视频广告";
+        [toggle setOn:axs_hg999_isShortVideoAdFilterEnabled() animated:NO];
+    } else {
+        cell.textLabel.text = @"过滤直播";
+        [toggle setOn:axs_hg999_isLiveFilterEnabled() animated:NO];
     }
     return cell;
 }

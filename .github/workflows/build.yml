@@ -97,6 +97,18 @@ jobs:
       - name: Verify reversible tab bar transparency contract
         run: python3 Tests/check_tabbar_setter_contract.py
 
+      - name: Verify short video ad filtering contract
+        run: python3 Tests/check_home_ad_filter.py
+
+      - name: Verify live filtering contract
+        run: python3 Tests/check_live_filter.py
+
+      - name: Verify episode fullscreen contract
+        run: python3 Tests/check_episode_fullscreen.py
+
+      - name: Verify live preview controls contract
+        run: python3 Tests/check_live_preview_layout.py
+
       - name: Build Package
         run: |
           sh build.sh "${{ matrix.build_variant }}"

@@ -102,23 +102,24 @@ coordinator = body_for(coordinator_pattern)
 cell_hook = hook_body("FQVShortVideoPlayerCellView")
 player_hook = hook_body("FQVPlayer")
 cell_layout = body_for(r"-\s*\(\s*void\s*\)\s*layoutSubviews\s*\{", cell_hook)
+cell_reconcile = body_for(r"static\s+void\s+axs_hg999_reconcilePlayerCellLayout\s*\(")
 player_layout = body_for(r"-\s*\(\s*void\s*\)\s*layoutSubviews\s*\{", player_hook)
 recycle = body_for(r"-\s*\(\s*void\s*\)\s*resetToRecycle\s*\{", cell_hook)
 active_list_helper = body_for(r"static\s+UIViewController\s*\*\s*axs_hg999_findActiveHomeFeedListController\s*\(")
 portrait_helper = body_for(r"static\s+BOOL\s+axs_hg999_videoModelIsPortrait\s*\(")
 video_size_helper = body_for(r"static\s+BOOL\s+axs_hg999_videoModelSize\s*\(")
-cell_active_helper = body_for(r"static\s+BOOL\s+axs_hg999_isActiveHomeFeedCell\s*\(")
+cell_active_helper = body_for(r"static\s+UIViewController\s*\*\s*axs_hg999_fullscreenHomeListForCell\s*\(")
 section_hook = hook_body("FQVShortVideoSectionController")
 section_size = body_for(r"-\s*\(\s*CGSize\s*\)\s*sizeForItemAtIndex:", section_hook)
 refresh_feed = body_for(r"void\s+axs_hg999_refreshVideoFeedLayout\s*\(")
-refresh_visible_cells = body_for(r"static\s+void\s+axs_hg999_refreshVisiblePlayerRenderCells\s*\(")
-refresh_feed = body_for(r"void\s+axs_hg999_refreshVideoFeedLayout\s*\(")
-refresh_visible_cells = body_for(r"static\s+void\s+axs_hg999_refreshVisiblePlayerRenderCells\s*\(")
+refresh_visible_cells = functions.get("axs_hg999_refreshVisiblePlayerRenderCells", ("", ""))[0]
+reconcile_visible_cell = functions.get("axs_hg999_reconcileVisiblePlayerCell", ("", ""))[0]
 
 check("生产动作策略 enum 和函数存在", bool(action_enum) and bool(action_match),
       "未找到约定的生产策略及纯函数")
 check("唯一 cell/player 共用协调入口",
-      len(coordinator_matches) == 1 and "axs_hg999_coordinateCellPlayerRender" in cell_layout
+      len(coordinator_matches) == 1 and "axs_hg999_reconcilePlayerCellLayout" in cell_layout
+      and "axs_hg999_coordinateCellPlayerRender" in cell_reconcile
       and "axs_hg999_coordinateCellPlayerRender" in player_layout,
       "协调入口须恰有一个定义，且两个事件均接入")
 check("唯一 FQVPlayer hook 在 %orig 后协调",
@@ -130,7 +131,8 @@ check("唯一 FQVPlayer hook 在 %orig 后协调",
       "post-layout事件需在%orig之后进入共享协调，且禁止重复updatePlayerLayout" )
 check("cell hook 在 %orig 后使用同一入口",
       cell_layout.find("%orig") >= 0
-      and cell_layout.find("%orig") < cell_layout.find("axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)"),
+      and cell_layout.find("%orig") < cell_layout.find("axs_hg999_reconcilePlayerCellLayout((UIView *)self)")
+      and "axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)" in cell_reconcile,
       "cell layout 未复用晚布局协调入口")
 check("活动视频列表按当前 CategoryListContainer 选择，不取 DFS 第一个",
       bool(active_list_helper) and all(x in active_list_helper for x in ["FQRJXCategoryListContainerView", "currentSelectedListViewController", "axs_hg999_findHomeFeedListController"]),
@@ -163,15 +165,16 @@ check("横屏或未知方向命中 restore 分支而非全屏 apply",
       and "axs_hg999_retirePlayerRenderBinding(binding, forceRestore);" in coordinator
       and "axs_hg999_restorePlayerRenderGeometry(binding)" in source)
 
-check("首页 settle 刷新先更新 viewport 再协调可见 renderer",
+check("首页列表出现时先更新视口，再协调可见画面",
       bool(refresh_feed)
       and refresh_feed.find("axs_hg999_updateVideoListViewport(listController)") >= 0
       and refresh_feed.find("axs_hg999_updateVideoListViewport(listController)") < refresh_feed.find("axs_hg999_refreshVisiblePlayerRenderCells(listController)")
       and "invalidateLayout" in refresh_feed and "axs_hg999_findActiveHomeFeedListController" in refresh_feed)
 check("回切只重新协调可见 collection cells",
-      bool(refresh_visible_cells) and "visibleCells" in refresh_visible_cells
-      and "axs_hg999_reconcileVisiblePlayerCell" in refresh_visible_cells
-      and "axs_hg999_coordinateCellPlayerRender(view, NO, NO)" in source)
+      "for (UICollectionViewCell *cell in collectionView.visibleCells)" in refresh_visible_cells
+      and "axs_hg999_reconcileVisiblePlayerCell(cell, playerCellClass)" in refresh_visible_cells
+      and "axs_hg999_reconcilePlayerCellLayout(view)" in reconcile_visible_cell,
+      "只取真正的函数定义，而非前置声明；回切须从可见 cell 调到共享协调器")
 
 # 绑定接口保持 owner/player/media 弱归属；视图表面由 apply helper 延迟查询。
 binding_interfaces = re.findall(

@@ -30,19 +30,27 @@ def function_body(source, signature):
 full_setter = function_body(setting, "BOOL axs_hg999_setVideoFullscreenEnabled")
 bar_setter = function_body(setting, "BOOL axs_hg999_setTabBarBackgroundTransparent")
 home_feed_helper = function_body(layout, "static UIViewController *axs_hg999_homePortraitFeedController")
+selected_tab = function_body(layout, "static UIViewController *axs_hg999_selectedTabTopController")
 checks = {
     "全屏和底栏透明使用独立持久键": all(k in setting for k in ["video_fullscreen_enabled", "tab_bar_background_transparent"]),
     "首页扩高只读取全屏开关": "axs_hg999_isVideoFullscreenEnabled()" in layout and "axs_hg999_isVideoFullscreenTabBarTransparent()" not in layout,
     "全屏开关只刷新内容布局": "axs_hg999_refreshVideoFeedLayout()" in full_setter and "axs_hg999_refreshVideoTabBarAppearance()" not in full_setter,
     "底栏透明开关只刷新底栏外观": "axs_hg999_refreshVideoTabBarAppearance()" in bar_setter and "axs_hg999_refreshVideoFeedLayout()" not in bar_setter,
     "新开关缺省时兼容旧合并键": "video_fullscreen_tab_bar_transparent" in setting and "defaultValue:nil" in setting,
-    "设置页按 DYYY 标准开关安全重读设置源码": all(x in page for x in ["UISwitch", "accessoryView", "UIControlEventValueChanged", "settingSwitchChanged:", "sender.tag == 0", "sender.tag == 1"]) and "SSSettingTableViewCell" not in page,
-    "设置页按固定行序读取并独立写入": all(x in page for x in ["section == 0 ? 2 : 0", "indexPath.row == 0", "indexPath.row > 1", "axs_hg999_isVideoFullscreenEnabled()", "axs_hg999_isTabBarBackgroundTransparent()", "sender.tag == 0", "sender.tag == 1", "axs_hg999_setVideoFullscreenEnabled(sender.isOn)", "axs_hg999_setTabBarBackgroundTransparent(sender.isOn)"]),
-    "HG999 两个设置行紧凑且正常随表格滚动": "self.tableView.rowHeight = 48.0" in page and "self.tableView.sectionHeaderTopPadding = 0.0" in page and "tableHeaderView" not in page,
-    "视频全屏只在底栏首页标签生效": "tabController.isBottomFeedTab" in home_feed_helper and "axs_hg999_findVideoFeedController(tabController, 0)" in home_feed_helper and "selectedViewController" not in home_feed_helper,
-    "按钮交互层仍由内容底 inset 保持原锚点": "bottomInset = enabled && originalHeight > 0.0" in layout and "setContentInsetBottom:" in layout,
+    "设置页按 DYYY 标准开关安全重读设置源码": all(x in page for x in ["UISwitch", "accessoryView", "UIControlEventValueChanged", "settingSwitchChanged:", "sender.tag == 0", "sender.tag == 1", "sender.tag == 2", "sender.tag == 3"]) and "SSSettingTableViewCell" not in page,
+    "设置页按固定行序读取并独立写入": all(x in page for x in ["section == 0 ? 4 : 0", "indexPath.row == 0", "indexPath.row > 3", "过滤短视频广告", "axs_hg999_isShortVideoAdFilterEnabled()", "axs_hg999_setShortVideoAdFilterEnabled(sender.isOn)", "axs_hg999_isVideoFullscreenEnabled()", "axs_hg999_isTabBarBackgroundTransparent()", "axs_hg999_isLiveFilterEnabled()", "axs_hg999_setLiveFilterEnabled(sender.isOn)", "sender.tag == 3"]),
+    "广告过滤偏好新键独立且默认关闭": "filter_short_video_ads" in setting and "defaultValue:@NO" in setting and "axs_hg999_booleanPreference(axs_hg999_filterShortVideoAdsKey)" not in setting,
+    "广告过滤 setter 仅触发短视频列表刷新": "axs_hg999_refreshShortVideoAdFilter()" in function_body(setting, "BOOL axs_hg999_setShortVideoAdFilterEnabled") and "axs_hg999_refreshVideoFeedLayout()" not in function_body(setting, "BOOL axs_hg999_setShortVideoAdFilterEnabled"),
+    "HG999 四个设置行紧凑且正常随表格滚动": "self.tableView.rowHeight = 48.0" in page and "self.tableView.sectionHeaderTopPadding = 0.0" in page and "tableHeaderView" not in page,
+    "首页全屏只认实际选中且未被其他详情覆盖的首页": (
+        "root.selectedViewController" in selected_tab and "topViewController" in selected_tab and
+        "axs_hg999_rootNavigationHost(tabController)" in home_feed_helper and
+        "axs_hg999_selectedTabTopController(tabController)" in home_feed_helper and
+        "![selected isKindOfClass:feedClass]" in home_feed_helper and
+        "axs_hg999_findVideoFeedController(" not in home_feed_helper and "isBottomFeedTab" not in home_feed_helper),
+    "按钮交互根不写 inset，仅保持原生位置模型": "setContentInsetBottom:" not in layout and "axs_hg999_applyPlayerControlGeometry" in layout,
     "HG999 入口是原生首行且可正常滚动": "indexPath.section == 0 && indexPath.row == 0" in entry_hook and "tableHeaderView" not in entry_hook,
-    "独立 setter/getter 均声明": all(x in header for x in ["axs_hg999_isVideoFullscreenEnabled", "axs_hg999_setVideoFullscreenEnabled", "axs_hg999_isTabBarBackgroundTransparent", "axs_hg999_setTabBarBackgroundTransparent"]),
+    "独立 setter/getter 均声明": all(x in header for x in ["axs_hg999_isVideoFullscreenEnabled", "axs_hg999_setVideoFullscreenEnabled", "axs_hg999_isTabBarBackgroundTransparent", "axs_hg999_setTabBarBackgroundTransparent", "axs_hg999_isShortVideoAdFilterEnabled", "axs_hg999_setShortVideoAdFilterEnabled", "axs_hg999_isLiveFilterEnabled", "axs_hg999_setLiveFilterEnabled"]),
     "底栏 Hook 只读底栏透明键": "axs_hg999_isTabBarBackgroundTransparent()" in style and "axs_hg999_isVideoFullscreenEnabled()" not in style,
     "旧复合接口已完全移除": all(x not in setting + header + style + layout for x in ["axs_hg999_isVideoFullscreenTabBarTransparent", "axs_hg999_setVideoFullscreenTabBarTransparent"]),
 }
