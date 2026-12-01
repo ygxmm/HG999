@@ -34,6 +34,15 @@ selected_tab = body(layout, "static UIViewController *axs_hg999_selectedTabTopCo
 sync_list = body(layout, "static void axs_hg999_refreshShortVideoAdSectionsIfNeeded(")
 setter = body(setting, "BOOL axs_hg999_setShortVideoAdFilterEnabled")
 checks = {}
+expected_window = body(layout, "static UIWindow *axs_hg999_expectedVideoWindow(")
+visible_list = body(layout, "static BOOL axs_hg999_isVisibleShortVideoList(")
+checks["广告刷新只接受宿主窗口，窗口未知或不匹配时跳过"] = (
+    "root.navigationController.viewIfLoaded.window" in expected_window
+    and "root.viewIfLoaded.window" in expected_window
+    and not re.search(r"\b(?:UIApplication|keyWindow|connectedScenes)\b", expected_window)
+    and "axs_hg999_expectedVideoWindow(root)" in visible_list
+    and re.search(r"!window\s*\|\|\s*view\.window\s*!=\s*window\)\s*\{\s*return NO;", visible_list)
+)
 checks["显式广告标记只识别 BDAD 插入页"] = all(
     token in predicate for token in [
         "FQVShortVideoListPageModel", "isInsertPageModel", "SSShortVideoInsertModel",

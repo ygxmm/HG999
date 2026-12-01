@@ -1555,11 +1555,8 @@ static void axs_hg999_refreshShortVideoAdSectionsIfNeeded(
 }
 
 static UIWindow *axs_hg999_expectedVideoWindow(SSTabBarController *root) {
-    UIWindow *window = root.navigationController.viewIfLoaded.window;
-    if (!window) {
-        window = root.viewIfLoaded.window;
-    }
-    return window ?: UIApplication.sharedApplication.keyWindow;
+    // 宿主尚未入窗时跳过刷新，不能借用另一个场景的窗口。
+    return root.navigationController.viewIfLoaded.window ?: root.viewIfLoaded.window;
 }
 
 static BOOL axs_hg999_isVisibleShortVideoList(UIViewController *list,
