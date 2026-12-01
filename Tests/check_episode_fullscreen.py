@@ -23,8 +23,12 @@ def function(signature, source=layout):
 
 list_hook = layout.partition("%hook FQVShortVideoListViewController\n")[2].partition("%end")[0]
 cell_hook = layout.partition("%hook FQVShortVideoPlayerCellView\n")[2].partition("%end")[0]
+player_hook = layout.partition("%hook FQVPlayer\n")[2].partition("%end")[0]
 appear = function("- (void)viewDidAppear:", list_hook)
 owner = function("static BOOL axs_hg999_isActiveEpisodeCell(")
+mounted_owner = function("static UIView *axs_hg999_mountedEpisodeCellForPlayer(")
+player_layout = function("- (void)layoutSubviews", player_hook)
+present_cell = function("static void axs_hg999_reconcilePlayerCellPresentation(")
 apply = function("static void axs_hg999_applyEpisodeRenderGeometry(")
 restore = function("static void axs_hg999_restoreEpisodeRenderGeometry(")
 coordinate = function("static void axs_hg999_coordinateCellPlayerRender(")
@@ -36,9 +40,29 @@ ad_route = function("static UIViewController *axs_hg999_visibleShortVideoListFor
 ad_sync = function("static void axs_hg999_refreshShortVideoAdSectionsIfNeeded(\n    UIViewController *listController) {")
 checks = {
     "导航栈顶分集列表及当前模型匹配才生效": all(x in owner for x in (
-        "axs_hg999_rootNavigationHost", "FQVShortVideoVPlayerSingleSeriesControlView",
+        "axs_hg999_rootNavigationHost", "FQVShortVideoListViewController",
+        "context == listPlayer", "@selector(viewController)) == list",
         "currentVideoDataModel", "isEpisodeModel", "listVCContext", "isFullScreen", "cellView.window",
         "axs_hg999_videoModelIsPortrait", "isDescendantOfView:")),
+    "首屏分集归属不等待控件挂载或依赖控件类型": bool(owner)
+        and not any(token in owner for token in ("@selector(vPlayerControlView)", "ControlView", "control.superview")),
+    "分集首次入窗和原生展示复用同一入口，不等待手势":
+        all("axs_hg999_reconcilePlayerCellPresentation(" in function(selector, cell_hook)
+            for selector in ("- (void)didMoveToWindow", "- (void)modelDidDisplay"))
+        and all(token in present_cell for token in (
+            "axs_hg999_playerRenderBinding", "axs_hg999_isActiveEpisodeCell",
+            "axs_hg999_reconcilePlayerCellLayout"))
+        and "axs_hg999_isVideoFullscreenEnabled()" in owner,
+    "播放器先布局或旧绑定失效时，只认实际挂载的当前分集 cell":
+        "%orig;" in player_layout and "axs_hg999_mountedEpisodeCellForPlayer(" in player_layout
+        and player_layout.index("%orig;") < player_layout.index("axs_hg999_mountedEpisodeCellForPlayer(")
+        and "axs_hg999_coordinateCellPlayerRender(owner, NO, YES)" in player_layout
+        and all(token in mounted_owner for token in ("playerView.window", "playerView.superview",
+            "ancestor = ancestor.superview", "@selector(vPlayer)) == playerView",
+            "@selector(playerSuperView)) == mediaContainer", "axs_hg999_isActiveEpisodeCell(ancestor)")),
+    "只对变化的分集画面无动画写入，不同步强制布局或重启播放":
+        "if (!CGRectEqualToRect(current, target))" in apply and "performWithoutAnimation" in apply
+        and not any(token in apply for token in ("layoutIfNeeded", "dispatch_", "updatePlayerLayout")),
     "分集复用同一 binding，不调用首页控件布局": all(x in coordinate for x in (
         "axs_hg999_isActiveEpisodeCell", "axs_hg999_bindPlayerRender", "axs_hg999_applyEpisodeRenderGeometry"))
         and "axs_hg999_applyPlayerControlGeometry" not in coordinate,

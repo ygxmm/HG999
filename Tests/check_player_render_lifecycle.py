@@ -256,7 +256,10 @@ check("回收期间阻断 native layout",
 
 # 原生播放器回调只认仍绑定到自己的 player；协调器也核对 owner/player/media 身份。
 check("旧播放器绑定失配时不驱动新 cell",
-      "binding.player == (UIView *)self" in player_layout
+      all(token in player_layout for token in (
+          "binding.player != playerView", "guard.applying || guard.recycling", "binding.recycling",
+          "axs_hg999_playerRenderBindingMatches(binding) ? binding.owner : nil",
+          "owner = axs_hg999_mountedEpisodeCellForPlayer(playerView)"))
       and "binding.player == playerView" in coordinator and "binding.owner == cellView" in coordinator
       and "binding.mediaContainer == mediaContainer" in coordinator,
       "晚回调须经过弱归属身份校验，不能把旧播放器当成新绑定")

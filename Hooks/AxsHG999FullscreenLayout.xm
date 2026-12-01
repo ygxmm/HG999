@@ -993,19 +993,19 @@ static void axs_hg999_applyBoundPlayerRenderGeometry(
     }
 }
 
-// 画面和互动根必须依据同一个当前分类，不能分别使用活动列表和缓存列表。
+// 分集只允许当前导航页中的原生竖屏 episode；预加载或已退出的 cell 不写画面。
 static BOOL axs_hg999_isActiveEpisodeCell(UIView *cellView) {
+    if (!cellView.window || ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
+        !axs_hg999_isVideoFullscreenEnabled()) {
+        return NO;
+    }
+    // 原生导航和当前分集模型决定归属，控件可能尚未装好或使用不同样式。
     SSTabBarController *root = axs_hg999_layoutRootTabBarController();
     UIViewController *list = axs_hg999_rootNavigationHost(root);
     Class listClass = objc_getClass("FQVShortVideoListViewController");
-    if (!listClass || ![list isKindOfClass:listClass] || !cellView.window ||
+    if (!listClass || ![list isKindOfClass:listClass] ||
         cellView.window != list.viewIfLoaded.window ||
         ![cellView isDescendantOfView:list.view]) {
-        return NO;
-    }
-    UIView *control = axs_hg999_renderViewForSelector(cellView, @selector(vPlayerControlView));
-    Class controlClass = objc_getClass("FQVShortVideoVPlayerSingleSeriesControlView");
-    if (!controlClass || ![control isKindOfClass:controlClass] || control.superview != cellView) {
         return NO;
     }
     id context = axs_hg999_objectForSelector(cellView, NSSelectorFromString(@"listVCContext"));
@@ -1021,6 +1021,25 @@ static BOOL axs_hg999_isActiveEpisodeCell(UIView *cellView) {
         [context respondsToSelector:fullScreen] &&
         !((BOOL (*)(id, SEL))objc_msgSend)(context, fullScreen) &&
         axs_hg999_videoModelIsPortrait(model);
+}
+
+// 首次播放器布局可能晚于 cell 布局；仅沿挂载祖先确认实际分集 owner。
+static UIView *axs_hg999_mountedEpisodeCellForPlayer(UIView *playerView) {
+    UIWindow *window = playerView.window;
+    Class cellClass = objc_getClass("FQVShortVideoPlayerCellView");
+    if (!window || !cellClass) {
+        return nil;
+    }
+    UIView *mediaContainer = playerView.superview;
+    for (UIView *ancestor = mediaContainer.superview; ancestor && ancestor != window;
+         ancestor = ancestor.superview) {
+        if ([ancestor isKindOfClass:cellClass]) {
+            return axs_hg999_renderViewForSelector(ancestor, @selector(vPlayer)) == playerView &&
+                axs_hg999_renderViewForSelector(ancestor, @selector(playerSuperView)) == mediaContainer &&
+                axs_hg999_isActiveEpisodeCell(ancestor) ? ancestor : nil;
+        }
+    }
+    return nil;
 }
 
 // 分集原生外层已铺到页底；只填补视频面末端的留空，不改变原点或宽度。
@@ -1081,9 +1100,11 @@ static void axs_hg999_applyEpisodeRenderGeometry(AxsHG999PlayerRenderBinding *bi
     state.baseline = saved;
     state.applied = written;
     if (!CGRectEqualToRect(current, target)) {
-        renderView.frame = target;
+        // 不把补齐的视频面加入转场动画，也不在原生布局回调内同步布局子树。
+        [UIView performWithoutAnimation:^{
+            renderView.frame = target;
+        }];
         [renderView setNeedsLayout];
-        [renderView layoutIfNeeded];
     }
 }
 
@@ -1115,9 +1136,7 @@ static void axs_hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRes
     if (!guard) {
         guard = axs_hg999_playerRenderGuard(playerView);
     }
-    BOOL episode = !forceRestore &&
-        [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
-        axs_hg999_isVideoFullscreenEnabled() && axs_hg999_isActiveEpisodeCell(cellView);
+    BOOL episode = !forceRestore && axs_hg999_isActiveEpisodeCell(cellView);
     BOOL active = !forceRestore && (episode || axs_hg999_fullscreenHomeListForCell(cellView));
     BOOL bindingIsCurrent = binding && binding.owner == cellView &&
         binding.player == playerView && binding.mediaContainer == mediaContainer &&
@@ -1198,12 +1217,19 @@ static void axs_hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRes
 
 - (void)layoutSubviews {
     %orig;
-    AxsHG999PlayerRenderBinding *binding = axs_hg999_playerRenderBinding((UIView *)self);
-    if (!binding) {
-        binding = axs_hg999_playerRenderGuard((UIView *)self);
+    UIView *playerView = (UIView *)self;
+    AxsHG999PlayerRenderBinding *guard = axs_hg999_playerRenderGuard(playerView);
+    AxsHG999PlayerRenderBinding *binding = axs_hg999_playerRenderBinding(playerView);
+    if (guard.applying || guard.recycling || binding.applying || binding.recycling ||
+        (binding && binding.player != playerView)) {
+        return;
     }
-    UIView *owner = binding.owner;
-    if (owner && binding.player == (UIView *)self) {
+    UIView *owner = axs_hg999_playerRenderBindingMatches(binding) ? binding.owner : nil;
+    if (!owner) {
+        // 换绑时不能用旧 owner 驱动其已经换掉的播放器。
+        owner = axs_hg999_mountedEpisodeCellForPlayer(playerView);
+    }
+    if (owner) {
         axs_hg999_coordinateCellPlayerRender(owner, NO, YES);
     }
 }
@@ -1356,6 +1382,14 @@ static void axs_hg999_reconcilePlayerCellLayout(UIView *cellView) {
     axs_hg999_applyPlayerControlGeometry(cellView, controlView, originalHeight);
 }
 
+static void axs_hg999_reconcilePlayerCellPresentation(UIView *cellView, BOOL modelDisplayed) {
+    // 保留首页原有展示和离窗清理；分集入窗也尝试同一协调入口。
+    if (((modelDisplayed || !cellView.window) && axs_hg999_playerRenderBinding(cellView)) ||
+        axs_hg999_isActiveEpisodeCell(cellView)) {
+        axs_hg999_reconcilePlayerCellLayout(cellView);
+    }
+}
+
 %hook FQVShortVideoPlayerCellView
 
 - (void)layoutSubviews {
@@ -1365,18 +1399,12 @@ static void axs_hg999_reconcilePlayerCellLayout(UIView *cellView) {
 
 - (void)modelDidDisplay {
     %orig;
-    UIView *cellView = (UIView *)self;
-    if (axs_hg999_playerRenderBinding(cellView) || axs_hg999_isActiveEpisodeCell(cellView)) {
-        axs_hg999_reconcilePlayerCellLayout(cellView);
-    }
+    axs_hg999_reconcilePlayerCellPresentation((UIView *)self, YES);
 }
 
 - (void)didMoveToWindow {
     %orig;
-    UIView *cellView = (UIView *)self;
-    if (!cellView.window && axs_hg999_playerRenderBinding(cellView)) {
-        axs_hg999_reconcilePlayerCellLayout(cellView);
-    }
+    axs_hg999_reconcilePlayerCellPresentation((UIView *)self, NO);
 }
 
 - (void)resetToRecycle {
