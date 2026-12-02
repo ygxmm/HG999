@@ -90,10 +90,10 @@ static void axs_hg999_endNativeCallback(void) {
         @finally { axs_hg999_endNativeCallback(); }
         return result;
     }
-    if (section == 0 && indexPath.row == 0) {
+    if (indexPath.section == 0 && indexPath.row == 0) {
         return axs_hg999_createSettingsEntryCell(self, tableView);
     }
-    if (section <= 0) {
+    if (indexPath.section <= 0) {
         return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
                                      reuseIdentifier:nil];
     }
