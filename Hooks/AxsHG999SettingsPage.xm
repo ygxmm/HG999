@@ -1,10 +1,55 @@
 #import "AxsHG999Private.h"
 
+@interface AxsHG999SettingsViewController ()
+@property (nonatomic, assign) BOOL axs_hg999_savedNavigationBarHidden;
+@property (nonatomic, assign) BOOL axs_hg999_capturedNavigationBarState;
+@end
+
 @implementation AxsHG999SettingsViewController
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    UINavigationController *navigationController = self.navigationController;
+    if (!navigationController) return;
+
+    if (!self.axs_hg999_capturedNavigationBarState) {
+        self.axs_hg999_savedNavigationBarHidden = navigationController.navigationBarHidden;
+        self.axs_hg999_capturedNavigationBarState = YES;
+    }
+    [navigationController setNavigationBarHidden:NO animated:animated];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    UINavigationController *navigationController = self.navigationController;
+    BOOL leavingPage = self.isMovingFromParentViewController || self.isBeingDismissed;
+    if (leavingPage && self.axs_hg999_capturedNavigationBarState) {
+        [navigationController setNavigationBarHidden:self.axs_hg999_savedNavigationBarHidden
+                                            animated:animated];
+    }
+    [super viewWillDisappear:animated];
+}
+
+- (void)axs_hg999_backToSettings {
+    UINavigationController *navigationController = self.navigationController;
+    if (navigationController.topViewController == self) {
+        [navigationController popViewControllerAnimated:YES];
+    }
+}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self.navigationItem setTitle:@"HG999"];
+    self.navigationItem.hidesBackButton = YES;
+    UIButton *backButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    backButton.frame = CGRectMake(0.0, 0.0, 44.0, 44.0);
+    backButton.accessibilityLabel = @"返回";
+    [backButton setImage:[UIImage systemImageNamed:@"chevron.left"]
+                forState:UIControlStateNormal];
+    backButton.tintColor = UIColor.labelColor;
+    [backButton addTarget:self action:@selector(axs_hg999_backToSettings)
+         forControlEvents:UIControlEventTouchUpInside];
+    self.navigationItem.leftBarButtonItem =
+        [[UIBarButtonItem alloc] initWithCustomView:backButton];
 
     self.tableView.backgroundColor = UIColor.systemGroupedBackgroundColor;
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
@@ -56,6 +101,18 @@
                                      reuseIdentifier:reuseIdentifier];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
+    // Use UIKit's inset-grouped cell configuration so iOS applies the same
+    // dynamic dark card fill and first/last-row corner treatment as native pages.
+    if (@available(iOS 14.0, *)) {
+        UIBackgroundConfiguration *background =
+            [UIBackgroundConfiguration listGroupedCellConfiguration];
+        background.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+        cell.backgroundConfiguration = background;
+    } else {
+        cell.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    }
+    cell.contentView.backgroundColor = UIColor.clearColor;
+    cell.textLabel.textColor = UIColor.labelColor;
 
     UISwitch *toggle = [cell.accessoryView isKindOfClass:UISwitch.class]
         ? (UISwitch *)cell.accessoryView : nil;
