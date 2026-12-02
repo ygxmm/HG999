@@ -118,11 +118,27 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @interface FQVShortVideoBaseInsertView : FQVTouchIgoringView
 @end
 
+@interface FQVShortVideoBaseInfoView : FQVTouchIgoringView
+@property (nonatomic, strong) FQVShortVideoBaseInsertView *rightInteractionView;
+- (void)layoutRightInteractionViewWithAboveProgressView:(id)progressView;
+@end
+
 @interface SSShortVideoRightInteractionView : FQVShortVideoBaseInsertView
 @property (nonatomic, assign) UIEdgeInsets hitTestEdgeInsets;
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event;
 @end
 
 @interface SSShortVideoRightInteractionBaseView : UIView
+@end
+
+@interface SSShortVideoRightInteractionLikeView : SSShortVideoRightInteractionBaseView
+@property (nonatomic, strong) UIImageView *likeIcon;
+- (CGRect)convertLikeIconFrameToView:(id)view;
+@end
+
+@interface SSShortVideoRightInteractionCollectView : SSShortVideoRightInteractionBaseView
+@property (nonatomic, strong) UIImageView *starIcon;
+- (CGRect)convertCollectIconFrameToView:(id)view;
 @end
 
 @class FQReaderSaaSBaseImageView;

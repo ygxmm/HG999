@@ -2,6 +2,8 @@ from collections import Counter
 from pathlib import Path
 import re
 import plistlib
+import subprocess
+import tempfile
 
 root = Path(__file__).resolve().parents[1]
 layout = (root / "Hooks/AxsHG999FullscreenLayout.xm").read_text(encoding="utf-8")
@@ -28,6 +30,16 @@ native_types = re.findall(r"(?m)^@interface[ \t]+(\w+)\s*:", native)
 root_helper = r"\b(?:static(?:\s+inline)?\s+)?SSTabBarController\s*\*\s*axs_hg999_rootTabBarController\s*\(void\)\s*\{"
 other_decls = re.findall(r"(?m)^@interface[ \t]+(\w+)", source + "\n" + private)
 scoped_classes = {target for target, _ in hooks}
+
+
+with tempfile.TemporaryDirectory() as temp_dir:
+    c_binary = Path(temp_dir) / "mute-geometry-test"
+    subprocess.run([
+        "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+        str(root / "Tests/check_mute_button_geometry.c"), "-o", str(c_binary),
+    ], check=True)
+    mute_production_c_tests = subprocess.run([str(c_binary)], check=True, text=True,
+                                             capture_output=True).stdout.strip()
 
 checks = {
     "插件只注入红果": filter_plist["Filter"]["Bundles"] == ["com.phoenix.video"],
@@ -72,35 +84,52 @@ checks = {
     "HG999 子页面不复用红果私有设置 cell": "UISwitch" in page and "SSSettingTableViewCell" not in page and "self.tableView.rowHeight = 48.0" in page,
     "唯一声明头含布局刷新函数": private.count("axs_hg999_refreshVideoFeedLayout") == 1,
     "全屏和底栏透明分别使用原有独立开关": all(x in page for x in ["视频全屏播放", "底栏背景透明", "UISwitch", "settingSwitchChanged:", "axs_hg999_isVideoFullscreenEnabled()", "axs_hg999_isTabBarBackgroundTransparent()", "axs_hg999_setVideoFullscreenEnabled(sender.isOn)", "axs_hg999_setTabBarBackgroundTransparent(sender.isOn)"]) and "SSSettingTableViewCell" not in page,
-    "解除静音按钮只挂在头像上方且使用可命中的原生父容器": (
+    "静音按钮由LikeView同卡绑定并原生布局后提交": (
         all(x in mute for x in [
-            "%hook SSShortVideoRightInteractionAvatarView",
-            'objc_lookUpClass("SSShortVideoRightInteractionView")',
-            'objc_lookUpClass("FQVShortVideoVPlayerControlView")',
-            "for (UIView *candidate = interaction; candidate; candidate = candidate.superview)",
-            "if (candidate == root)",
-            "CGRectContainsRect(candidate.bounds, frame)",
-            "[host convertRect:host.bounds toView:candidate]",
-            "host.hidden || avatar.hidden",
-            "- (void)didMoveToSuperview",
-            "- (void)setHidden:(BOOL)hidden",
-            "objc_setAssociatedObject(avatarView, &axs_hg999_muteButtonBindingKey",
+            "%hook FQVShortVideoBaseInfoView",
+            "layoutRightInteractionViewWithAboveProgressView:(id)progressView",
+            "%orig(progressView);", "axs_hg999_muteButtonCommitForInfoLayout(self);",
+            "%hook SSShortVideoRightInteractionLikeView",
+            "axs_hg999_muteButtonSynchronizeLike(self, YES);",
+            "likeView.superview == interaction", "interaction.superview == infoView",
+            "infoView.rightInteractionView == interaction",
+            "axs_hg999_muteSelectAnchor(avatarValid, avatarAnchor, collectValid, collectAnchor, &anchor)",
+            "convertRect:image.bounds toView:interaction",
+            "convertCollectIconFrameToView:interaction", "starIcon",
+            "NSUInteger count = MIN(interaction.subviews.count, (NSUInteger)16)",
+            "axs_hg999_muteButtonFrame(anchor, 8.0, 44.0)",
+            "[binding acceptsButtonPoint:point]", "if (%orig(point, event)) return YES;",
+            "sender != self.button", "axs_hg999_muteBindingMatches",
         ])
-        and not any(x in mute for x in ["SSShortVideoRightInteractionLikeView", "likeIcon", "convertLikeIconFrameToView"])
+        and "likeIcon" not in mute and "axs_hg999_avatarMuteBindingKey" not in mute
+        and "SSShortVideoRightInteractionAvatarView" in mute
         and all(x in native for x in [
+            "@interface FQVShortVideoBaseInfoView : FQVTouchIgoringView",
+            "@property (nonatomic, strong) FQVShortVideoBaseInsertView *rightInteractionView;",
+            "layoutRightInteractionViewWithAboveProgressView:(id)progressView",
             "@interface SSShortVideoRightInteractionView : FQVShortVideoBaseInsertView",
-            "@interface SSShortVideoRightInteractionAvatarView : SSShortVideoRightInteractionBaseView",
+            "- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event;",
+            "@interface SSShortVideoRightInteractionLikeView : SSShortVideoRightInteractionBaseView",
+            "@interface SSShortVideoRightInteractionCollectView : SSShortVideoRightInteractionBaseView",
+            "@property (nonatomic, strong) UIImageView *starIcon;",
+            "convertCollectIconFrameToView:(id)view",
             "@property (nonatomic, strong) FQReaderSaaSBaseImageView *avatarView;",
         ])
-        and registered["SSShortVideoRightInteractionAvatarView", "-", "layoutSubviews"] == 1
-        and registered["SSShortVideoRightInteractionAvatarView", "-", "didMoveToWindow"] == 1
-        and registered["SSShortVideoRightInteractionAvatarView", "-", "didMoveToSuperview"] == 1
+        and registered["FQVShortVideoBaseInfoView", "-", "layoutRightInteractionViewWithAboveProgressView:"] == 1
+        and registered["SSShortVideoRightInteractionLikeView", "-", "layoutSubviews"] == 1
+        and registered["SSShortVideoRightInteractionLikeView", "-", "didMoveToSuperview"] == 1
         and registered["SSShortVideoRightInteractionAvatarView", "-", "setHidden:"] == 1
-        and not any(target == "SSShortVideoRightInteractionLikeView" for target, _, _ in registered)
+        and registered["SSShortVideoRightInteractionView", "-", "pointInside:withEvent:"] == 1
+        and mute.count("commitAfterNativeLayoutForInfoView:") >= 3
     ),
+    "生产C几何与事件序列覆盖头像/收藏优先及无收藏安全": mute_production_c_tests.startswith("PASS production C:") and "missing collect" in mute_production_c_tests,
+    "按钮绑定遵循原生布局与复用并避免全局扫描": not any(x in mute for x in [
+        "NSTimer", "CADisplayLink", "dispatch_after", "recursiveDescription",
+        "for (UIView *candidate =", "valueForKey:",
+    ]) and "FQVShortVideoVPlayerControlView" not in mute and "SSShortVideoOutterSeriesInfoView" not in mute,
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
     "全部具体 Hook 类和 selector 只有一个注册位置": (
-        len(hooks) == len(scoped_classes) == 19 and sum(registered.values()) == 35
+        len(hooks) == len(scoped_classes) == 23 and sum(registered.values()) == 44
         and all(n == 1 for n in registered.values())
         and not any(c.startswith("UI") for c in scoped_classes)
     ),
