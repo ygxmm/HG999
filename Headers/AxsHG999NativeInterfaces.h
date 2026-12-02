@@ -111,6 +111,18 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @class FQVShortVideoListVCScrollComponent;
 @protocol FQVShortVideoListVCContext;
 
+// 短视频右侧原生互动栏及点赞锚点（Eggplant 7.4.7.32）。
+@interface SSShortVideoRightInteractionView : UIView
+@end
+
+@interface SSShortVideoRightInteractionBaseView : UIView
+@end
+
+@interface SSShortVideoRightInteractionLikeView : SSShortVideoRightInteractionBaseView
+@property (nonatomic, strong) UIImageView *likeIcon;
+- (CGRect)convertLikeIconFrameToView:(id)view;
+@end
+
 @interface FQVShortVideoGradientLayerView : UIView
 @property (nonatomic, readonly, strong) CAGradientLayer *gradientLayer;
 @end
@@ -197,6 +209,10 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @interface TTVideoEngine : NSObject
 - (long long)getVideoWidth;
 - (long long)getVideoHeight;
+- (BOOL)muted;
+- (void)setMuted:(BOOL)muted;
+- (void)prepareToPlay;
+- (void)play;
 @end
 
 @interface FQVPlayer (AxsHG999VideoEngine)

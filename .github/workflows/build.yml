@@ -38,6 +38,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Verify startup mute state contract
+        run: python3 Tests/check_startup_mute.py
+
       - name: Setup Environment
         run: |
           echo "$THEOS/bin" >> "$GITHUB_PATH"
