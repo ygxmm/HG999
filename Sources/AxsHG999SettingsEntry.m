@@ -25,7 +25,7 @@ UITableViewCell *axs_hg999_createSettingsEntryCell(SSSettingViewController *cont
         }
 
         AxsHG999SettingsViewController *page =
-            [[AxsHG999SettingsViewController alloc] initWithStyle:UITableViewStyleGrouped];
+            [[AxsHG999SettingsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
         [navigationController pushViewController:page animated:YES];
     } copy];
     return cell;

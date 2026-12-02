@@ -48,6 +48,8 @@ checks = {
     "广告过滤偏好新键独立且默认关闭": "filter_short_video_ads" in setting and "defaultValue:@NO" in setting and "axs_hg999_booleanPreference(axs_hg999_filterShortVideoAdsKey)" not in setting,
     "广告过滤 setter 仅触发短视频列表刷新": "axs_hg999_refreshShortVideoAdFilter()" in function_body(setting, "BOOL axs_hg999_setShortVideoAdFilterEnabled") and "axs_hg999_refreshVideoFeedLayout()" not in function_body(setting, "BOOL axs_hg999_setShortVideoAdFilterEnabled"),
     "HG999 五个设置行紧凑且正常随表格滚动": "self.tableView.rowHeight = 48.0" in page and "self.tableView.sectionHeaderTopPadding = 0.0" in page and "tableHeaderView" not in page,
+    "HG999 子页使用红果原生内缩分组背景": "UITableViewStyleInsetGrouped" in entry and "UIColor.systemGroupedBackgroundColor" in page,
+    "HG999 开关使用原生橙色而非系统绿色": "toggle.onTintColor" in page and "(233.0 / 255.0)" in page and "(126.0 / 255.0)" in page and "(49.0 / 255.0)" in page,
     "启动静音提示仅在开启后下次冷启动生效": "启动静音仅在开启后下次冷启动生效" in page and "当前运行不变" in page,
     "启动静音偏好默认关闭且独立保存": all(x in setting for x in ["startup_mute_enabled", "axs_hg999_isStartupMuteEnabled(void)", "defaultValue:@NO", "axs_hg999_setStartupMuteEnabled(BOOL enabled)", "axs_hg999_writeBooleanPreference(axs_hg999_startupMuteEnabledKey, enabled)"]),
     "启动静音接口声明集中在 Private.h": all(x in header for x in ["BOOL axs_hg999_isStartupMuteEnabled(void);", "BOOL axs_hg999_setStartupMuteEnabled(BOOL enabled);"]),

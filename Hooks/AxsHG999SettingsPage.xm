@@ -6,6 +6,7 @@
     [super viewDidLoad];
     [self.navigationItem setTitle:@"HG999"];
 
+    self.tableView.backgroundColor = UIColor.systemGroupedBackgroundColor;
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.rowHeight = 48.0;
     self.tableView.sectionHeaderHeight = 0.01;
@@ -66,6 +67,11 @@
     }
 
     toggle.tag = indexPath.row;
+    // Redfruit's native settings uses the orange accent sampled from the native UISwitch.
+    toggle.onTintColor = [UIColor colorWithRed:(233.0 / 255.0)
+                                         green:(126.0 / 255.0)
+                                          blue:(49.0 / 255.0)
+                                         alpha:1.0];
     if (indexPath.row == 0) {
         cell.textLabel.text = @"视频全屏播放";
         [toggle setOn:axs_hg999_isVideoFullscreenEnabled() animated:NO];
