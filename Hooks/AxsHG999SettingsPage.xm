@@ -101,17 +101,29 @@
                                      reuseIdentifier:reuseIdentifier];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
-    // Use UIKit's inset-grouped cell configuration so iOS applies the same
-    // dynamic dark card fill and first/last-row corner treatment as native pages.
-    if (@available(iOS 14.0, *)) {
-        UIBackgroundConfiguration *background =
-            [UIBackgroundConfiguration listGroupedCellConfiguration];
-        background.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
-        cell.backgroundConfiguration = background;
-    } else {
-        cell.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
-    }
+    // UIKit's listGroupedCellConfiguration did not render in the shipped page.
+    // Draw the native sampled #1c1c1c fill explicitly across the inset-grouped rows;
+    // round only the outside corners so the five options form one continuous card.
+    cell.backgroundColor = UIColor.clearColor;
     cell.contentView.backgroundColor = UIColor.clearColor;
+    UIView *cardBackground = cell.backgroundView;
+    if (!cardBackground) {
+        cardBackground = [[UIView alloc] initWithFrame:CGRectZero];
+        cell.backgroundView = cardBackground;
+    }
+    cardBackground.backgroundColor = [UIColor colorWithRed:(28.0 / 255.0)
+                                                       green:(28.0 / 255.0)
+                                                        blue:(28.0 / 255.0)
+                                                       alpha:1.0];
+    cardBackground.layer.cornerRadius = 9.0;
+    cardBackground.layer.masksToBounds = YES;
+    if (indexPath.row == 0) {
+        cardBackground.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+    } else if (indexPath.row == 4) {
+        cardBackground.layer.maskedCorners = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+    } else {
+        cardBackground.layer.maskedCorners = 0;
+    }
     cell.textLabel.textColor = UIColor.labelColor;
 
     UISwitch *toggle = [cell.accessoryView isKindOfClass:UISwitch.class]

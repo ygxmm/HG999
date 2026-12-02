@@ -52,7 +52,7 @@ checks = {
     "HG999 开关使用原生橙色而非系统绿色": "toggle.onTintColor" in page and "(233.0 / 255.0)" in page and "(126.0 / 255.0)" in page and "(49.0 / 255.0)" in page,
     "HG999 子页显示原生导航栏标题和返回入口": all(x in page for x in ["viewWillAppear:", "setNavigationBarHidden:NO", "navigationItem setTitle:@\"HG999\"", "navigationItem.leftBarButtonItem", "chevron.left", "popViewControllerAnimated:YES"]),
     "HG999 子页退出时恢复父页导航栏状态": all(x in page for x in ["viewWillDisappear:", "axs_hg999_savedNavigationBarHidden", "isMovingFromParentViewController", "setNavigationBarHidden:self.axs_hg999_savedNavigationBarHidden"]),
-    "五个设置项使用原生深色卡片和动态文字色": "UITableViewStyleInsetGrouped" in entry and all(x in page for x in ["UIBackgroundConfiguration listGroupedCellConfiguration", "cell.backgroundConfiguration = background", "UIColor.secondarySystemGroupedBackgroundColor", "UIColor.clearColor", "UIColor.labelColor"]),
+    "五个设置项使用原生深色卡片和动态文字色": "UITableViewStyleInsetGrouped" in entry and all(x in page for x in ["cell.backgroundView", "UIColor.clearColor", "UIColor.labelColor", "(28.0 / 255.0)", "cornerRadius = 9.0", "kCALayerMinXMinYCorner", "kCALayerMaxXMaxYCorner", "maskedCorners = 0"]),
     "启动静音提示仅在开启后下次冷启动生效": "启动静音仅在开启后下次冷启动生效" in page and "当前运行不变" in page,
     "启动静音偏好默认关闭且独立保存": all(x in setting for x in ["startup_mute_enabled", "axs_hg999_isStartupMuteEnabled(void)", "defaultValue:@NO", "axs_hg999_setStartupMuteEnabled(BOOL enabled)", "axs_hg999_writeBooleanPreference(axs_hg999_startupMuteEnabledKey, enabled)"]),
     "启动静音接口声明集中在 Private.h": all(x in header for x in ["BOOL axs_hg999_isStartupMuteEnabled(void);", "BOOL axs_hg999_setStartupMuteEnabled(BOOL enabled);"]),
