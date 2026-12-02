@@ -51,6 +51,8 @@ BOOL axs_hg999_setShortVideoAdFilterEnabled(BOOL enabled);
 void axs_hg999_refreshShortVideoAdFilter(void);
 BOOL axs_hg999_isLiveFilterEnabled(void);
 BOOL axs_hg999_setLiveFilterEnabled(BOOL enabled);
+BOOL axs_hg999_isStartupMuteEnabled(void);
+BOOL axs_hg999_setStartupMuteEnabled(BOOL enabled);
 void axs_hg999_refreshVideoTabBarAppearance(void);
 void axs_hg999_refreshLivePreviewControls(void);
 void axs_hg999_refreshVideoFeedLayout(void);

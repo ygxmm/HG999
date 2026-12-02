@@ -43,11 +43,15 @@ checks = {
         "objc_msgSend" not in setting and "objc_getClass" not in setting
     ),
     "新开关缺省时兼容旧合并键": "video_fullscreen_tab_bar_transparent" in setting and "defaultValue:nil" in setting,
-    "设置页按 DYYY 标准开关安全重读设置源码": all(x in page for x in ["UISwitch", "accessoryView", "UIControlEventValueChanged", "settingSwitchChanged:", "sender.tag == 0", "sender.tag == 1", "sender.tag == 2", "sender.tag == 3"]) and "SSSettingTableViewCell" not in page,
-    "设置页按固定行序读取并独立写入": all(x in page for x in ["section == 0 ? 4 : 0", "indexPath.row == 0", "indexPath.row > 3", "过滤短视频广告", "axs_hg999_isShortVideoAdFilterEnabled()", "axs_hg999_setShortVideoAdFilterEnabled(sender.isOn)", "axs_hg999_isVideoFullscreenEnabled()", "axs_hg999_isTabBarBackgroundTransparent()", "axs_hg999_isLiveFilterEnabled()", "axs_hg999_setLiveFilterEnabled(sender.isOn)", "sender.tag == 3"]),
+    "设置页按 DYYY 标准开关安全重读设置源码": all(x in page for x in ["UISwitch", "accessoryView", "UIControlEventValueChanged", "settingSwitchChanged:", "sender.tag == 0", "sender.tag == 1", "sender.tag == 2", "sender.tag == 3", "sender.tag == 4"]) and "SSSettingTableViewCell" not in page,
+    "设置页按固定行序读取并独立写入": all(x in page for x in ["section == 0 ? 5 : 0", "indexPath.row == 0", "indexPath.row > 4", "过滤短视频广告", "axs_hg999_isShortVideoAdFilterEnabled()", "axs_hg999_setShortVideoAdFilterEnabled(sender.isOn)", "axs_hg999_isVideoFullscreenEnabled()", "axs_hg999_isTabBarBackgroundTransparent()", "axs_hg999_isLiveFilterEnabled()", "axs_hg999_setLiveFilterEnabled(sender.isOn)", "sender.tag == 3", "sender.tag == 4", "axs_hg999_setStartupMuteEnabled(sender.isOn)", "axs_hg999_isStartupMuteEnabled()"]),
     "广告过滤偏好新键独立且默认关闭": "filter_short_video_ads" in setting and "defaultValue:@NO" in setting and "axs_hg999_booleanPreference(axs_hg999_filterShortVideoAdsKey)" not in setting,
     "广告过滤 setter 仅触发短视频列表刷新": "axs_hg999_refreshShortVideoAdFilter()" in function_body(setting, "BOOL axs_hg999_setShortVideoAdFilterEnabled") and "axs_hg999_refreshVideoFeedLayout()" not in function_body(setting, "BOOL axs_hg999_setShortVideoAdFilterEnabled"),
-    "HG999 四个设置行紧凑且正常随表格滚动": "self.tableView.rowHeight = 48.0" in page and "self.tableView.sectionHeaderTopPadding = 0.0" in page and "tableHeaderView" not in page,
+    "HG999 五个设置行紧凑且正常随表格滚动": "self.tableView.rowHeight = 48.0" in page and "self.tableView.sectionHeaderTopPadding = 0.0" in page and "tableHeaderView" not in page,
+    "启动静音提示仅在开启后下次冷启动生效": "启动静音仅在开启后下次冷启动生效" in page and "当前运行不变" in page,
+    "启动静音偏好默认关闭且独立保存": all(x in setting for x in ["startup_mute_enabled", "axs_hg999_isStartupMuteEnabled(void)", "defaultValue:@NO", "axs_hg999_setStartupMuteEnabled(BOOL enabled)", "axs_hg999_writeBooleanPreference(axs_hg999_startupMuteEnabledKey, enabled)"]),
+    "启动静音接口声明集中在 Private.h": all(x in header for x in ["BOOL axs_hg999_isStartupMuteEnabled(void);", "BOOL axs_hg999_setStartupMuteEnabled(BOOL enabled);"]),
+    "启动静音写入复用配置变更广播": "CFNotificationCenterPostNotification" in (root / "Sources/AxsHG999Preferences.m").read_text(encoding="utf-8") and "AxsHG999PreferencesChanged" in (root / "Sources/AxsHG999Preferences.m").read_text(encoding="utf-8") and "axs_hg999_writeBooleanPreference(axs_hg999_startupMuteEnabledKey, enabled)" in setting,
     "首页全屏只认实际选中且未被其他详情覆盖的首页": (
         "root.selectedViewController" in selected_tab and "topViewController" in selected_tab and
         "axs_hg999_rootNavigationHost(tabController)" in home_feed_helper and

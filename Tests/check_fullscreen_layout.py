@@ -6,6 +6,7 @@ import plistlib
 root = Path(__file__).resolve().parents[1]
 layout = (root / "Hooks/AxsHG999FullscreenLayout.xm").read_text(encoding="utf-8")
 style = (root / "Hooks/AxsHG999VideoFullscreen.xm").read_text(encoding="utf-8")
+mute = (root / "Hooks/AxsHG999MuteButton.xm").read_text(encoding="utf-8")
 setting = (root / "Sources/AxsHG999FullscreenSetting.m").read_text(encoding="utf-8")
 page = (root / "Hooks/AxsHG999SettingsPage.xm").read_text(encoding="utf-8")
 private = (root / "Headers/AxsHG999Private.h").read_text(encoding="utf-8")
@@ -71,9 +72,35 @@ checks = {
     "HG999 子页面不复用红果私有设置 cell": "UISwitch" in page and "SSSettingTableViewCell" not in page and "self.tableView.rowHeight = 48.0" in page,
     "唯一声明头含布局刷新函数": private.count("axs_hg999_refreshVideoFeedLayout") == 1,
     "全屏和底栏透明分别使用原有独立开关": all(x in page for x in ["视频全屏播放", "底栏背景透明", "UISwitch", "settingSwitchChanged:", "axs_hg999_isVideoFullscreenEnabled()", "axs_hg999_isTabBarBackgroundTransparent()", "axs_hg999_setVideoFullscreenEnabled(sender.isOn)", "axs_hg999_setTabBarBackgroundTransparent(sender.isOn)"]) and "SSSettingTableViewCell" not in page,
+    "解除静音按钮只挂在头像上方且使用可命中的原生父容器": (
+        all(x in mute for x in [
+            "%hook SSShortVideoRightInteractionAvatarView",
+            'objc_lookUpClass("SSShortVideoRightInteractionView")',
+            'objc_lookUpClass("FQVShortVideoVPlayerControlView")',
+            "for (UIView *candidate = interaction; candidate; candidate = candidate.superview)",
+            "if (candidate == root)",
+            "CGRectContainsRect(candidate.bounds, frame)",
+            "[host convertRect:host.bounds toView:candidate]",
+            "host.hidden || avatar.hidden",
+            "- (void)didMoveToSuperview",
+            "- (void)setHidden:(BOOL)hidden",
+            "objc_setAssociatedObject(avatarView, &axs_hg999_muteButtonBindingKey",
+        ])
+        and not any(x in mute for x in ["SSShortVideoRightInteractionLikeView", "likeIcon", "convertLikeIconFrameToView"])
+        and all(x in native for x in [
+            "@interface SSShortVideoRightInteractionView : FQVShortVideoBaseInsertView",
+            "@interface SSShortVideoRightInteractionAvatarView : SSShortVideoRightInteractionBaseView",
+            "@property (nonatomic, strong) FQReaderSaaSBaseImageView *avatarView;",
+        ])
+        and registered["SSShortVideoRightInteractionAvatarView", "-", "layoutSubviews"] == 1
+        and registered["SSShortVideoRightInteractionAvatarView", "-", "didMoveToWindow"] == 1
+        and registered["SSShortVideoRightInteractionAvatarView", "-", "didMoveToSuperview"] == 1
+        and registered["SSShortVideoRightInteractionAvatarView", "-", "setHidden:"] == 1
+        and not any(target == "SSShortVideoRightInteractionLikeView" for target, _, _ in registered)
+    ),
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
     "全部具体 Hook 类和 selector 只有一个注册位置": (
-        len(hooks) == len(scoped_classes) == 19 and sum(registered.values()) == 33
+        len(hooks) == len(scoped_classes) == 19 and sum(registered.values()) == 35
         and all(n == 1 for n in registered.values())
         and not any(c.startswith("UI") for c in scoped_classes)
     ),

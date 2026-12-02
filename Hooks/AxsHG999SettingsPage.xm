@@ -20,7 +20,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 4 : 0;
+    return section == 0 ? 5 : 0;
 }
 
 - (void)settingSwitchChanged:(UISwitch *)sender {
@@ -33,6 +33,8 @@
         saved = axs_hg999_setShortVideoAdFilterEnabled(sender.isOn);
     } else if (sender.tag == 3) {
         saved = axs_hg999_setLiveFilterEnabled(sender.isOn);
+    } else if (sender.tag == 4) {
+        saved = axs_hg999_setStartupMuteEnabled(sender.isOn);
     }
     if (!saved) {
         [sender setOn:!sender.isOn animated:YES];
@@ -41,7 +43,7 @@
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section != 0 || indexPath.row < 0 || indexPath.row > 3) {
+    if (indexPath.section != 0 || indexPath.row < 0 || indexPath.row > 4) {
         return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
                                       reuseIdentifier:nil];
     }
@@ -73,11 +75,22 @@
     } else if (indexPath.row == 2) {
         cell.textLabel.text = @"过滤短视频广告";
         [toggle setOn:axs_hg999_isShortVideoAdFilterEnabled() animated:NO];
-    } else {
+    } else if (indexPath.row == 3) {
         cell.textLabel.text = @"过滤直播";
         [toggle setOn:axs_hg999_isLiveFilterEnabled() animated:NO];
+    } else {
+        cell.textLabel.text = @"启动静音";
+        [toggle setOn:axs_hg999_isStartupMuteEnabled() animated:NO];
     }
     return cell;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
+    return section == 0 ? 36.0 : 0.01;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return section == 0 ? @"启动静音仅在开启后下次冷启动生效；当前运行不变。" : nil;
 }
 
 @end

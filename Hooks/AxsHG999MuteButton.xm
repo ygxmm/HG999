@@ -3,23 +3,23 @@
 #import "AxsHG999NativeInterfaces.h"
 #import "AxsHG999StartupMute.h"
 
-// 只绑定红果原生短视频点赞交互视图；不查找或遍历任意视图树。
+// 只绑定红果原生短视频头像视图；不查找或遍历任意视图树。
 static char axs_hg999_muteButtonBindingKey;
 
 @interface AxsHG999MuteButtonBinding : NSObject
-@property (nonatomic, weak) SSShortVideoRightInteractionLikeView *host;
+@property (nonatomic, weak) SSShortVideoRightInteractionAvatarView *host;
 @property (nonatomic, strong) UIButton *button;
 @property (nonatomic, strong) id notificationToken;
-- (instancetype)initWithHost:(SSShortVideoRightInteractionLikeView *)host;
+- (instancetype)initWithHost:(SSShortVideoRightInteractionAvatarView *)host;
 - (void)refreshVisibility;
-- (UIView *)nativeInteractionContainer;
+- (UIView *)nativeButtonHostWithFrame:(CGRect *)buttonFrame;
 - (void)layoutButton;
 - (void)axs_hg999_muteButtonTapped:(UIButton *)sender;
 @end
 
 @implementation AxsHG999MuteButtonBinding
 
-- (instancetype)initWithHost:(SSShortVideoRightInteractionLikeView *)host {
+- (instancetype)initWithHost:(SSShortVideoRightInteractionAvatarView *)host {
     self = [super init];
     if (!self) {
         return nil;
@@ -64,27 +64,61 @@ static char axs_hg999_muteButtonBindingKey;
     }
 }
 
-// 精确要求点赞视图直接挂在该版原生互动容器下；不向上遍历或猜测容器。
-- (UIView *)nativeInteractionContainer {
-    SSShortVideoRightInteractionLikeView *host = self.host;
-    UIView *container = host.superview;
-    Class containerClass = objc_lookUpClass("SSShortVideoRightInteractionView");
-    if (!host || !container || !containerClass || ![container isKindOfClass:containerClass]) {
+// 从真实互动栏沿同卡祖先向上找首个容得下热区的宿主，止于原生控件根。
+- (UIView *)nativeButtonHostWithFrame:(CGRect *)buttonFrame {
+    SSShortVideoRightInteractionAvatarView *host = self.host;
+    UIView *avatar = (UIView *)host.avatarView;
+    UIView *interaction = host.superview;
+    Class interactionClass = objc_lookUpClass("SSShortVideoRightInteractionView");
+    Class rootClass = objc_lookUpClass("FQVShortVideoVPlayerControlView");
+    if (!host || !avatar || !interaction || !interactionClass || !rootClass ||
+        ![interaction isKindOfClass:interactionClass] || host.hidden || avatar.hidden ||
+        host.window == nil || avatar.window != host.window || CGRectIsEmpty(avatar.bounds)) {
         return nil;
     }
-    return container;
+
+    UIView *root = interaction;
+    while (root && ![root isKindOfClass:rootClass]) {
+        root = root.superview;
+    }
+    if (!root || root.hidden || ![host isDescendantOfView:root]) {
+        return nil;
+    }
+
+    const CGFloat side = 44.0;
+    const CGFloat gap = 8.0;
+    for (UIView *candidate = interaction; candidate; candidate = candidate.superview) {
+        if (candidate.hidden) {
+            return nil;
+        }
+        CGRect avatarFrame = [host convertRect:host.bounds toView:candidate];
+        CGRect frame = CGRectMake(CGRectGetMidX(avatarFrame) - side * 0.5,
+                                  CGRectGetMinY(avatarFrame) - gap - side,
+                                  side, side);
+        if (!CGRectIsNull(avatarFrame) && !CGRectIsEmpty(avatarFrame) &&
+            CGRectContainsRect(candidate.bounds, frame)) {
+            if (buttonFrame) {
+                *buttonFrame = frame;
+            }
+            return candidate;
+        }
+        if (candidate == root) {
+            break;
+        }
+    }
+    return nil;
 }
 
 - (void)refreshVisibility {
-    SSShortVideoRightInteractionLikeView *host = self.host;
+    SSShortVideoRightInteractionAvatarView *host = self.host;
     UIButton *button = self.button;
     if (!host || !button) {
         return;
     }
 
-    UIView *container = [self nativeInteractionContainer];
-    BOOL visible = host.window != nil && container != nil &&
-                   !CGRectIsEmpty(host.bounds) && AxsHG999StartupMuted();
+    UIView *container = [self nativeButtonHostWithFrame:NULL];
+    BOOL visible = container != nil && !CGRectIsEmpty(host.bounds) &&
+                   AxsHG999StartupMuted();
     button.hidden = !visible;
     button.userInteractionEnabled = visible;
     if (!visible) {
@@ -99,35 +133,21 @@ static char axs_hg999_muteButtonBindingKey;
 }
 
 - (void)layoutButton {
-    SSShortVideoRightInteractionLikeView *host = self.host;
+    SSShortVideoRightInteractionAvatarView *host = self.host;
     UIButton *button = self.button;
-    UIView *container = [self nativeInteractionContainer];
-    if (!host || !button || !container || CGRectIsEmpty(host.bounds) || !host.likeIcon) {
+    CGRect buttonFrame = CGRectNull;
+    UIView *container = [self nativeButtonHostWithFrame:&buttonFrame];
+    if (!host || !button || !container || CGRectIsEmpty(host.bounds)) {
         button.hidden = YES;
         return;
     }
 
-    // 原生方法把点赞图标坐标直接转换到互动栏；按钮只放在图标正上方，不改原生布局。
-    CGRect likeIconFrame = [host convertLikeIconFrameToView:container];
-    if (CGRectIsNull(likeIconFrame) || CGRectIsEmpty(likeIconFrame)) {
-        button.hidden = YES;
-        return;
+    if (button.superview != container) {
+        [container addSubview:button];
     }
-
-    const CGFloat side = 44.0;
-    const CGFloat gap = 8.0;
-    CGRect buttonFrame = CGRectMake(CGRectGetMidX(likeIconFrame) - side * 0.5,
-                                    CGRectGetMinY(likeIconFrame) - gap - side,
-                                    side, side);
-    // 若原生互动容器在该锚点上方没有足够空间，不显示按钮，不越出容器 bounds。
-    if (!CGRectContainsRect(container.bounds, buttonFrame)) {
-        button.hidden = YES;
-        return;
-    }
-
     button.frame = buttonFrame;
     button.imageView.contentMode = UIViewContentModeScaleAspectFit;
-    button.layer.cornerRadius = side * 0.5;
+    button.layer.cornerRadius = CGRectGetWidth(button.bounds) * 0.5;
     [container bringSubviewToFront:button];
 }
 
@@ -145,24 +165,24 @@ static char axs_hg999_muteButtonBindingKey;
 @end
 
 static AxsHG999MuteButtonBinding *axs_hg999_muteButtonBinding(
-    SSShortVideoRightInteractionLikeView *likeView, BOOL create) {
-    if (!likeView) {
+    SSShortVideoRightInteractionAvatarView *avatarView, BOOL create) {
+    if (!avatarView) {
         return nil;
     }
 
     AxsHG999MuteButtonBinding *binding =
-        objc_getAssociatedObject(likeView, &axs_hg999_muteButtonBindingKey);
+        objc_getAssociatedObject(avatarView, &axs_hg999_muteButtonBindingKey);
     if (!binding && create) {
-        binding = [[AxsHG999MuteButtonBinding alloc] initWithHost:likeView];
+        binding = [[AxsHG999MuteButtonBinding alloc] initWithHost:avatarView];
         if (binding) {
-            objc_setAssociatedObject(likeView, &axs_hg999_muteButtonBindingKey,
+            objc_setAssociatedObject(avatarView, &axs_hg999_muteButtonBindingKey,
                                      binding, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
     return binding;
 }
 
-%hook SSShortVideoRightInteractionLikeView
+%hook SSShortVideoRightInteractionAvatarView
 
 - (void)layoutSubviews {
     %orig;
@@ -171,6 +191,18 @@ static AxsHG999MuteButtonBinding *axs_hg999_muteButtonBinding(
 }
 
 - (void)didMoveToWindow {
+    %orig;
+    AxsHG999MuteButtonBinding *binding = axs_hg999_muteButtonBinding(self, NO);
+    [binding refreshVisibility];
+}
+
+- (void)didMoveToSuperview {
+    %orig;
+    AxsHG999MuteButtonBinding *binding = axs_hg999_muteButtonBinding(self, NO);
+    [binding refreshVisibility];
+}
+
+- (void)setHidden:(BOOL)hidden {
     %orig;
     AxsHG999MuteButtonBinding *binding = axs_hg999_muteButtonBinding(self, NO);
     [binding refreshVisibility];

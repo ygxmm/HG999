@@ -111,16 +111,24 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @class FQVShortVideoListVCScrollComponent;
 @protocol FQVShortVideoListVCContext;
 
-// 短视频右侧原生互动栏及点赞锚点（Eggplant 7.4.7.32）。
-@interface SSShortVideoRightInteractionView : UIView
+// 短视频右侧原生互动栏与头像锚点（Eggplant Debug class dump）。
+@interface FQVTouchIgoringView : UIView
+@end
+
+@interface FQVShortVideoBaseInsertView : FQVTouchIgoringView
+@end
+
+@interface SSShortVideoRightInteractionView : FQVShortVideoBaseInsertView
+@property (nonatomic, assign) UIEdgeInsets hitTestEdgeInsets;
 @end
 
 @interface SSShortVideoRightInteractionBaseView : UIView
 @end
 
-@interface SSShortVideoRightInteractionLikeView : SSShortVideoRightInteractionBaseView
-@property (nonatomic, strong) UIImageView *likeIcon;
-- (CGRect)convertLikeIconFrameToView:(id)view;
+@class FQReaderSaaSBaseImageView;
+
+@interface SSShortVideoRightInteractionAvatarView : SSShortVideoRightInteractionBaseView
+@property (nonatomic, strong) FQReaderSaaSBaseImageView *avatarView;
 @end
 
 @interface FQVShortVideoGradientLayerView : UIView
