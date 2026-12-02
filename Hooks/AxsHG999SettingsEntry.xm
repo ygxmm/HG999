@@ -39,6 +39,23 @@ static void axs_hg999_endNativeCallback(void) {
 
 %hook SSSettingViewController
 
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    if (axs_hg999_isForwardingNativeCallback()) return %orig;
+    if (!axs_hg999_shouldInject(self, tableView)) {
+        axs_hg999_beginNativeCallback();
+        NSInteger result = 0;
+        @try { result = %orig; }
+        @finally { axs_hg999_endNativeCallback(); }
+        return result;
+    }
+
+    axs_hg999_beginNativeCallback();
+    NSInteger originalSections = 0;
+    @try { originalSections = %orig; }
+    @finally { axs_hg999_endNativeCallback(); }
+    return originalSections + 1; // section 0 is a standalone HG999 card
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (axs_hg999_isForwardingNativeCallback()) {
         return %orig;
@@ -52,11 +69,13 @@ static void axs_hg999_endNativeCallback(void) {
         return result;
     }
 
+    if (section == 0) return 1;
+
     axs_hg999_beginNativeCallback();
     NSInteger originalRows = 0;
-    @try { originalRows = %orig; }
+    @try { originalRows = %orig(tableView, section - 1); }
     @finally { axs_hg999_endNativeCallback(); }
-    return originalRows + (section == 0 ? 1 : 0);
+    return originalRows;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
@@ -71,17 +90,15 @@ static void axs_hg999_endNativeCallback(void) {
         @finally { axs_hg999_endNativeCallback(); }
         return result;
     }
-    if (indexPath.section == 0 && indexPath.row == 0) {
+    if (section == 0 && indexPath.row == 0) {
         return axs_hg999_createSettingsEntryCell(self, tableView);
     }
-
-    NSInteger originalRow = indexPath.section == 0 ? indexPath.row - 1 : indexPath.row;
-    if (originalRow < 0) {
+    if (section <= 0) {
         return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
                                      reuseIdentifier:nil];
     }
-    NSIndexPath *originalIndexPath = [NSIndexPath indexPathForRow:originalRow
-                                                        inSection:indexPath.section];
+    NSIndexPath *originalIndexPath = [NSIndexPath indexPathForRow:indexPath.row
+                                                        inSection:indexPath.section - 1];
     axs_hg999_beginNativeCallback();
     UITableViewCell *result = nil;
     @try { result = %orig(tableView, originalIndexPath); }
@@ -103,18 +120,78 @@ static void axs_hg999_endNativeCallback(void) {
     if (indexPath.section == 0 && indexPath.row == 0) {
         return 56.0;
     }
-
-    NSInteger originalRow = indexPath.section == 0 ? indexPath.row - 1 : indexPath.row;
-    if (originalRow < 0) {
-        return tableView.rowHeight;
-    }
-    NSIndexPath *originalIndexPath = [NSIndexPath indexPathForRow:originalRow
-                                                        inSection:indexPath.section];
+    if (indexPath.section <= 0) return tableView.rowHeight;
+    NSIndexPath *originalIndexPath = [NSIndexPath indexPathForRow:indexPath.row
+                                                        inSection:indexPath.section - 1];
     axs_hg999_beginNativeCallback();
     CGFloat result = 0.0;
     @try { result = %orig(tableView, originalIndexPath); }
     @finally { axs_hg999_endNativeCallback(); }
     return result;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    if (axs_hg999_isForwardingNativeCallback()) return %orig;
+    if (!axs_hg999_shouldInject(self, tableView)) {
+        axs_hg999_beginNativeCallback(); CGFloat value = 0.0;
+        @try { value = %orig; } @finally { axs_hg999_endNativeCallback(); }
+        return value;
+    }
+    if (section == 0) return 0.01;
+    axs_hg999_beginNativeCallback(); CGFloat value = 0.0;
+    @try { value = %orig(tableView, section - 1); }
+    @finally { axs_hg999_endNativeCallback(); }
+    return value;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
+    if (axs_hg999_isForwardingNativeCallback()) return %orig;
+    if (!axs_hg999_shouldInject(self, tableView)) {
+        axs_hg999_beginNativeCallback(); CGFloat value = 0.0;
+        @try { value = %orig; } @finally { axs_hg999_endNativeCallback(); }
+        return value;
+    }
+    if (section == 0) return 10.0;
+    axs_hg999_beginNativeCallback(); CGFloat value = 0.0;
+    @try { value = %orig(tableView, section - 1); }
+    @finally { axs_hg999_endNativeCallback(); }
+    return value;
+}
+
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
+    if (axs_hg999_isForwardingNativeCallback()) return %orig;
+    if (axs_hg999_shouldInject(self, tableView) && section == 0) return nil;
+    if (!axs_hg999_shouldInject(self, tableView)) {
+        axs_hg999_beginNativeCallback(); UIView *value = nil;
+        @try { value = %orig; } @finally { axs_hg999_endNativeCallback(); }
+        return value;
+    }
+    axs_hg999_beginNativeCallback(); UIView *value = nil;
+    @try { value = %orig(tableView, section - 1); }
+    @finally { axs_hg999_endNativeCallback(); }
+    return value;
+}
+
+- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section {
+    if (axs_hg999_isForwardingNativeCallback()) return %orig;
+    if (axs_hg999_shouldInject(self, tableView) && section == 0) return nil;
+    if (!axs_hg999_shouldInject(self, tableView)) {
+        axs_hg999_beginNativeCallback(); UIView *value = nil;
+        @try { value = %orig; } @finally { axs_hg999_endNativeCallback(); }
+        return value;
+    }
+    axs_hg999_beginNativeCallback(); UIView *value = nil;
+    @try { value = %orig(tableView, section - 1); }
+    @finally { axs_hg999_endNativeCallback(); }
+    return value;
+}
+
+- (void)setUpHeaderView:(id)header section:(long long)section {
+    if (axs_hg999_isForwardingNativeCallback()) { %orig; return; }
+    if (!axs_hg999_shouldInject(self, self.tableView) || section == 0) { %orig; return; }
+    axs_hg999_beginNativeCallback();
+    @try { %orig(header, section - 1); }
+    @finally { axs_hg999_endNativeCallback(); }
 }
 
 %end
