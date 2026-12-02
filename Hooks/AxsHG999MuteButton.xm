@@ -34,7 +34,6 @@ static char axs_hg999_muteButtonBindingKey;
     button.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.58];
     button.layer.cornerRadius = 22.0;
     button.layer.masksToBounds = YES;
-    button.adjustsImageWhenHighlighted = YES;
     button.exclusiveTouch = YES;
     if (@available(iOS 13.0, *)) {
         UIImage *speaker = [UIImage systemImageNamed:@"speaker.wave.2.fill"];
@@ -128,7 +127,6 @@ static char axs_hg999_muteButtonBindingKey;
 
     button.frame = buttonFrame;
     button.imageView.contentMode = UIViewContentModeScaleAspectFit;
-    button.imageEdgeInsets = UIEdgeInsetsMake(11.0, 11.0, 11.0, 11.0);
     button.layer.cornerRadius = side * 0.5;
     [container bringSubviewToFront:button];
 }
