@@ -33,13 +33,18 @@ present_cell = function("static void axs_hg999_reconcilePlayerCellPresentation("
 apply = function("static void axs_hg999_applyEpisodeRenderGeometry(")
 restore = function("static void axs_hg999_restoreEpisodeRenderGeometry(")
 coordinate = function("static void axs_hg999_coordinateCellPlayerRender(")
+home_gradient = function("static void axs_hg999_reconcileHomeBottomGradient(")
+cell_layout = function("static void axs_hg999_reconcilePlayerCellLayout(")
 policy = function("static CGRect axs_hg999_episodeSurfaceRect(")
 corner_edge = function("static BOOL axs_hg999_episodeCornerAtOldEdge(")
-gradient_edge = function("static BOOL axs_hg999_episodeGradientAtOldEdge(")
+gradient_edge = function("static BOOL axs_hg999_bottomGradientAtOldEdge(")
 corner_source = function("static UIImageView *axs_hg999_episodeCorner(")
 corner = function("static AxsHG999EpisodeCorner *axs_hg999_reconcileEpisodeCorner(")
-gradient_source = function("static FQVShortVideoGradientLayerView *axs_hg999_episodeBottomGradient(")
-gradient = function("static AxsHG999EpisodeGradient *axs_hg999_reconcileEpisodeGradient(")
+gradient_source = function("static FQVShortVideoGradientLayerView *axs_hg999_cellBottomGradient(")
+gradient = function("static AxsHG999BottomGradientFade *axs_hg999_reconcileBottomGradientFade(")
+gradient_restore = function("static void axs_hg999_restoreBottomGradientFade(")
+clear_binding = function("static void axs_hg999_clearPlayerRenderBinding(")
+restore_geometry = function("static void axs_hg999_restorePlayerRenderGeometry(")
 restore_policy = function("static BOOL axs_hg999_canRestoreEpisodeSurface(")
 original_rect = function("static CGRect axs_hg999_originalPlayerRect(")
 viewport = function("static void axs_hg999_updateVideoListViewport(")
@@ -81,7 +86,7 @@ checks = {
         and "TTPlayerView" in apply and "renderView.superview != playerView" in apply,
     "恢复核对 renderer、父层与 player binding 所有权": all(x in restore for x in (
         "axs_hg999_playerRenderBinding(cell) == binding", "[left isDescendantOfView:cell]", "[right isDescendantOfView:cell]",
-        "axs_hg999_restoreEpisodeCorner", "axs_hg999_restoreEpisodeGradient",
+        "axs_hg999_restoreEpisodeCorner",
         "state.surfaceOnly", "axs_hg999_canRestoreEpisodeSurface", "state.renderView"))
         and all(x in restore_policy for x in ("ownsBinding", "surfaceOnly", "sameRenderer", "sameSuperview")),
     "底角按已声明的两个 getter 及旧画面边界识别": bool(corner_edge)
@@ -91,14 +96,40 @@ checks = {
     "只对旧底渐变应用自有淡出遮罩，不改原生色标或控件命中区域": bool(gradient_edge)
         and all(x in gradient_source for x in ("@selector(bottomGradientView)", "FQVShortVideoGradientLayerView", "view.superview == control"))
         and all(x in gradient for x in ("layer != view.layer", "if (layer.mask) return nil;",
-                                        "mask.locations", "layer.mask = mask", "setDisableActions:YES"))
+                                        "mask.colors = @[opaque, opaque, clear]", "mask.locations = @[@0.0, @0.82, @1.0]",
+                                        "layer.mask = mask", "setDisableActions:YES"))
         and re.findall(r"\b(\w+)\.frame\s*=(?!=)", gradient + corner) == ["mask"]
         and not re.search(r"\.(?:bounds|userInteractionEnabled|backgroundColor|hidden)\s*=(?!=)", gradient + corner)
         and not re.search(r"layer\.(?:colors|locations)\s*=(?!=)", gradient)
-        and apply.count("axs_hg999_reconcileEpisodeGradient(") == 1,
-    "退出只拆除仍由本次安装的遮罩，不覆盖原生新遮罩": all(x in function("static void axs_hg999_restoreEpisodeGradient(") for x in (
+        and apply.count("axs_hg999_reconcileBottomGradientFade(") == 1
+        and home_gradient.count("axs_hg999_reconcileBottomGradientFade(") == 1
+        and layout.count("axs_hg999_reconcileBottomGradientFade(") == 3
+        and "axs_hg999_reconcileEpisodeGradient(" not in layout,
+    "退出只拆除仍由本次安装的遮罩，不覆盖原生新遮罩": all(x in gradient_restore for x in (
         "state.fadeMask", "!mask || layer.mask != mask", "layer.mask = nil"))
+        and all("axs_hg999_clearBindingBottomGradient(binding)" in x for x in (clear_binding, restore_geometry))
+        and re.search(r"if \(!mask \|\| layer.mask != mask\) return;[\s\S]*?layer.mask = nil", gradient_restore) is not None
         and "view.superview == state.parent && view.alpha == 0.0" in function("static void axs_hg999_restoreEpisodeCorner("),
+    "首页色差只由已铺高的同卡底渐变参与处理": all(x in home_gradient for x in (
+        "axs_hg999_fullscreenHomeListForCell(cellView)", "axs_hg999_savedNativeViewportHeight",
+        "axs_hg999_playerRenderBinding(cellView) != binding",
+        "axs_hg999_playerRenderBinding(binding.player) != binding",
+        "axs_hg999_playerRenderBindingMatches(binding)", "binding.geometry.surfaceOnly",
+        "axs_hg999_videoPlayerCellIsPortrait(cellView)", "TTPlayerView",
+        "renderer.superview != player", "renderer.window != window",
+        "CGRectEqualToRect(video, viewport)", "axs_hg999_cellBottomGradient",
+        "axs_hg999_reconcileBottomGradientFade("))
+        and not re.search(r"\.(?:frame|bounds|colors|locations|alpha|hidden|contentInset)\s*=(?!=)", home_gradient),
+    "现有首页 cell 和播放器布局收尾均刷新同一旧边界淡出": (
+        cell_layout.count("axs_hg999_reconcileHomeBottomGradient(") == 1
+        and cell_layout.index("axs_hg999_applyPlayerControlGeometry(") <
+            cell_layout.index("axs_hg999_reconcileHomeBottomGradient(")
+        and cell_layout.index("axs_hg999_restoreCellControlGeometry(") <
+            cell_layout.index("axs_hg999_reconcileHomeBottomGradient(")
+        and "return;" not in cell_layout.split("axs_hg999_coordinateCellPlayerRender(cellView, NO, NO);", 1)[-1]
+        and "if (playerLayoutCompleted) axs_hg999_reconcileHomeBottomGradient(binding);" in coordinate
+        and coordinate.index("axs_hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted)") <
+            coordinate.index("axs_hg999_reconcileHomeBottomGradient(binding)")),
     "单一列表出现回调同步广告与 episode 画面": (
         appear.count("%orig") == 1 and appear.count("axs_hg999_refreshShortVideoAdSectionsIfNeeded(") == 1
         and "axs_hg999_visibleShortVideoListForAdRefresh(root) == listController" in appear
@@ -174,9 +205,16 @@ int main(void) {
     assert(!axs_hg999_episodeCornerAtOldEdge((CGRect){{381,751},{12,12}}, native, 0));
     assert(!axs_hg999_episodeCornerAtOldEdge((CGRect){{0,840},{12,12}}, native, 0));
     assert(!axs_hg999_episodeCornerAtOldEdge((CGRect){{0,0},{12,12}}, native, 0));
-    assert(axs_hg999_episodeGradientAtOldEdge((CGRect){{0,483},{393,280}}, native, expanded));
-    assert(!axs_hg999_episodeGradientAtOldEdge((CGRect){{0,483},{393,280}}, native, native));
-    assert(!axs_hg999_episodeGradientAtOldEdge((CGRect){{0,0},{393,108}}, native, expanded));
+    assert(axs_hg999_bottomGradientAtOldEdge((CGRect){{0,483},{393,280}}, native, expanded));
+    assert(!axs_hg999_bottomGradientAtOldEdge((CGRect){{0,483},{393,280}}, native, native));
+    assert(!axs_hg999_bottomGradientAtOldEdge((CGRect){{0,0},{393,108}}, native, expanded));
+    // Captured homepage case: the gradient stops at 762 while video reaches 852.
+    CGRect homeNative = {{0,0},{393,762}}, homeShade = {{0,482},{393,280}};
+    assert(axs_hg999_bottomGradientAtOldEdge(homeShade, homeNative, viewport));
+    assert(!axs_hg999_bottomGradientAtOldEdge(homeShade, homeNative, homeNative));
+    assert(!axs_hg999_bottomGradientAtOldEdge((CGRect){{0,572},{393,280}}, homeNative, viewport));
+    assert(!axs_hg999_bottomGradientAtOldEdge((CGRect){{0,482},{300,280}}, homeNative, viewport));
+    assert(!axs_hg999_bottomGradientAtOldEdge((CGRect){{0,488},{393,280}}, homeNative, viewport));
     EpisodeBinding b = {1,1,1,1,1,native,expanded,expanded};
     restoreModel(&b);
     assert(b.current.size.height == 763); // 정상关闭/换集恢复原高度

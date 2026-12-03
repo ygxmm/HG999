@@ -509,12 +509,12 @@ static AxsHG999PlayerRenderAction axs_hg999_playerRenderAction(BOOL active, BOOL
 @implementation AxsHG999EpisodeCorner
 @end
 
-@interface AxsHG999EpisodeGradient : NSObject
+@interface AxsHG999BottomGradientFade : NSObject
 @property (nonatomic, weak) CAGradientLayer *layer;
 @property (nonatomic, weak) CAGradientLayer *fadeMask;
 @end
 
-@implementation AxsHG999EpisodeGradient
+@implementation AxsHG999BottomGradientFade
 @end
 
 // 弱归属与可选几何快照分开：未挂载 surface 或尺寸已齐时也要接收播放器回调。
@@ -528,7 +528,6 @@ static AxsHG999PlayerRenderAction axs_hg999_playerRenderAction(BOOL active, BOOL
 @property (nonatomic, assign) AxsHG999PlayerRects applied;
 @property (nonatomic, strong) AxsHG999EpisodeCorner *leftCorner;
 @property (nonatomic, strong) AxsHG999EpisodeCorner *rightCorner;
-@property (nonatomic, strong) AxsHG999EpisodeGradient *bottomGradient;
 @end
 
 @implementation AxsHG999PlayerRenderGeometry
@@ -540,6 +539,7 @@ static AxsHG999PlayerRenderAction axs_hg999_playerRenderAction(BOOL active, BOOL
 @property (nonatomic, weak) UIView *mediaContainer;
 @property (nonatomic, weak) UIView *mediaSuperview;
 @property (nonatomic, strong) AxsHG999PlayerRenderGeometry *geometry;
+@property (nonatomic, strong) AxsHG999BottomGradientFade *bottomGradientFade;
 @property (nonatomic, assign) BOOL applying;
 @property (nonatomic, assign) BOOL recycling;
 @end
@@ -667,7 +667,27 @@ static AxsHG999PlayerRenderBinding *axs_hg999_bindPlayerRender(
     return binding;
 }
 
+static void axs_hg999_restoreBottomGradientFade(AxsHG999BottomGradientFade *state) {
+    CAGradientLayer *layer = state.layer;
+    CAGradientLayer *mask = state.fadeMask;
+    if (!mask || layer.mask != mask) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    @try {
+        layer.mask = nil;
+    } @finally {
+        [CATransaction commit];
+    }
+}
+
+static void axs_hg999_clearBindingBottomGradient(AxsHG999PlayerRenderBinding *binding) {
+    axs_hg999_restoreBottomGradientFade(binding.bottomGradientFade);
+    binding.bottomGradientFade = nil;
+}
+
 static void axs_hg999_clearPlayerRenderBinding(AxsHG999PlayerRenderBinding *binding) {
+    // 旧 cell 换绑或回收时也只拆自己的遮罩，不依赖旧几何快照。
+    axs_hg999_clearBindingBottomGradient(binding);
     UIView *owner = binding.owner;
     UIView *playerView = binding.player;
     if (owner && axs_hg999_playerRenderBinding(owner) == binding) {
@@ -706,7 +726,7 @@ static UIImageView *axs_hg999_episodeCorner(FQVShortVideoPlayerCellView *cell, B
         ? cell.leftBottomCorRadiusImageView : nil;
 }
 
-static FQVShortVideoGradientLayerView *axs_hg999_episodeBottomGradient(
+static FQVShortVideoGradientLayerView *axs_hg999_cellBottomGradient(
     FQVShortVideoPlayerCellView *cell) {
     FQVShortVideoVPlayerControlView *control = axs_hg999_cellControls(cell);
     if (![control isKindOfClass:objc_lookUpClass("FQVShortVideoVPlayerControlView")] ||
@@ -721,21 +741,6 @@ static FQVShortVideoGradientLayerView *axs_hg999_episodeBottomGradient(
 static void axs_hg999_restoreEpisodeCorner(AxsHG999EpisodeCorner *state, UIImageView *view) {
     if (state && view && view == state.view && view.superview == state.parent && view.alpha == 0.0) {
         view.alpha = state.nativeAlpha;
-    }
-}
-
-static void axs_hg999_restoreEpisodeGradient(AxsHG999EpisodeGradient *state) {
-    CAGradientLayer *layer = state.layer;
-    CAGradientLayer *mask = state.fadeMask;
-    if (!mask || layer.mask != mask) {
-        return;
-    }
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    @try {
-        layer.mask = nil;
-    } @finally {
-        [CATransaction commit];
     }
 }
 
@@ -766,8 +771,6 @@ static void axs_hg999_restoreEpisodeRenderGeometry(AxsHG999PlayerRenderBinding *
             }
         }];
     }
-    // 即使控件已换绑，也只拆仍挂在旧图层上的插件遮罩。
-    axs_hg999_restoreEpisodeGradient(state.bottomGradient);
     BOOL sameRenderer = renderView && renderView == state.renderView;
     BOOL sameSuperview = state.renderSuperview == playerView &&
         renderView.superview == state.renderSuperview;
@@ -779,6 +782,7 @@ static void axs_hg999_restoreEpisodeRenderGeometry(AxsHG999PlayerRenderBinding *
 }
 
 static void axs_hg999_restorePlayerRenderGeometry(AxsHG999PlayerRenderBinding *binding) {
+    axs_hg999_clearBindingBottomGradient(binding);
     AxsHG999PlayerRenderGeometry *state = binding.geometry;
     binding.geometry = nil;
     UIView *owner = binding.owner;
@@ -1084,7 +1088,7 @@ static BOOL axs_hg999_episodeCornerAtOldEdge(CGRect box, CGRect native, BOOL rig
              (right ? box.size.width - native.size.width : 0.0)) <= 0.5;
 }
 
-static BOOL axs_hg999_episodeGradientAtOldEdge(CGRect box, CGRect native, CGRect target) {
+static BOOL axs_hg999_bottomGradientAtOldEdge(CGRect box, CGRect native, CGRect target) {
     return box.size.height > 0.0 && CGRectGetMaxY(target) > CGRectGetMaxY(native) + 0.5 &&
         fabs(box.origin.x - native.origin.x) <= 0.5 && fabs(box.size.width - native.size.width) <= 0.5 &&
         fabs(CGRectGetMaxY(box) - CGRectGetMaxY(native)) <= 0.5;
@@ -1111,18 +1115,18 @@ static AxsHG999EpisodeCorner *axs_hg999_reconcileEpisodeCorner(
     return state;
 }
 
-static AxsHG999EpisodeGradient *axs_hg999_reconcileEpisodeGradient(
-    AxsHG999EpisodeGradient *state, FQVShortVideoGradientLayerView *view,
-    UIView *player, CGRect native, CGRect target) {
+static AxsHG999BottomGradientFade *axs_hg999_reconcileBottomGradientFade(
+    AxsHG999BottomGradientFade *state, FQVShortVideoGradientLayerView *view,
+    UIView *coordinateView, CGRect native, CGRect target) {
     CAGradientLayer *layer = view.gradientLayer;
     if (![layer isKindOfClass:[CAGradientLayer class]] || layer != view.layer ||
-        !axs_hg999_episodeGradientAtOldEdge([view convertRect:view.bounds toView:player], native, target)) {
-        axs_hg999_restoreEpisodeGradient(state);
+        !axs_hg999_bottomGradientAtOldEdge([view convertRect:view.bounds toView:coordinateView], native, target)) {
+        axs_hg999_restoreBottomGradientFade(state);
         return nil;
     }
     CAGradientLayer *mask = state.fadeMask;
     if (state.layer != layer || !mask || layer.mask != mask) {
-        axs_hg999_restoreEpisodeGradient(state);
+        axs_hg999_restoreBottomGradientFade(state);
         if (layer.mask) return nil;
         mask = [CAGradientLayer layer];
         id opaque = (__bridge id)[UIColor blackColor].CGColor;
@@ -1131,7 +1135,7 @@ static AxsHG999EpisodeGradient *axs_hg999_reconcileEpisodeGradient(
         mask.locations = @[@0.0, @0.82, @1.0];
         mask.startPoint = (CGPoint){0.5, 0.0};
         mask.endPoint = (CGPoint){0.5, 1.0};
-        state = [AxsHG999EpisodeGradient new];
+        state = [AxsHG999BottomGradientFade new];
         state.layer = layer;
         state.fadeMask = mask;
     }
@@ -1200,8 +1204,8 @@ static void axs_hg999_applyEpisodeRenderGeometry(AxsHG999PlayerRenderBinding *bi
             axs_hg999_episodeCorner(cell, NO), playerView, baseline, NO);
         state.rightCorner = axs_hg999_reconcileEpisodeCorner(state.rightCorner,
             axs_hg999_episodeCorner(cell, YES), playerView, baseline, YES);
-        state.bottomGradient = axs_hg999_reconcileEpisodeGradient(state.bottomGradient,
-            axs_hg999_episodeBottomGradient(cell), playerView, baseline, target);
+        binding.bottomGradientFade = axs_hg999_reconcileBottomGradientFade(binding.bottomGradientFade,
+            axs_hg999_cellBottomGradient(cell), playerView, baseline, target);
     }];
 }
 
@@ -1216,6 +1220,55 @@ static UIViewController *axs_hg999_fullscreenHomeListForCell(UIView *cellView) {
         return nil;
     }
     return listController;
+}
+
+static void axs_hg999_reconcileHomeBottomGradient(AxsHG999PlayerRenderBinding *binding) {
+    if (!binding || binding.recycling || binding.geometry.surfaceOnly) return;
+    UIView *cellView = binding.owner;
+    UIView *player = binding.player;
+    UIWindow *window = cellView.window;
+    if (!window || axs_hg999_playerRenderBinding(cellView) != binding ||
+        axs_hg999_playerRenderBinding(binding.player) != binding ||
+        !axs_hg999_playerRenderBindingMatches(binding)) {
+        axs_hg999_clearBindingBottomGradient(binding);
+        return;
+    }
+
+    UIViewController *list = axs_hg999_fullscreenHomeListForCell(cellView);
+    CGFloat nativeHeight = axs_hg999_savedNativeViewportHeight(list);
+    CGRect viewport = cellView.bounds;
+    if (!list || !isfinite(nativeHeight) || nativeHeight <= 0.0 ||
+        viewport.size.height <= nativeHeight + 0.5 ||
+        !axs_hg999_videoPlayerCellIsPortrait(cellView)) {
+        axs_hg999_clearBindingBottomGradient(binding);
+        return;
+    }
+
+    UIView *renderer = axs_hg999_playerSurface(player);
+    Class rendererClass = objc_lookUpClass("TTPlayerView");
+    if (!rendererClass || ![renderer isKindOfClass:rendererClass] ||
+        renderer.superview != player || renderer.window != window ||
+        renderer.hidden || player.hidden || renderer.alpha <= 0.01 || player.alpha <= 0.01 ||
+        renderer.layer.mask || player.layer.mask ||
+        !CGAffineTransformIsIdentity(renderer.transform) ||
+        !CGAffineTransformIsIdentity(player.transform)) {
+        axs_hg999_clearBindingBottomGradient(binding);
+        return;
+    }
+
+    // 覆盖视口的是实际 TTPlayerView，而不是底部仍停在原生高度的控件根。
+    CGRect video = [renderer convertRect:renderer.bounds toView:cellView];
+    FQVShortVideoGradientLayerView *shade = axs_hg999_cellBottomGradient(
+        (FQVShortVideoPlayerCellView *)cellView);
+    if (!CGRectEqualToRect(video, viewport) || shade.window != window || shade.hidden) {
+        axs_hg999_clearBindingBottomGradient(binding);
+        return;
+    }
+
+    CGRect native = viewport;
+    native.size.height = nativeHeight;
+    binding.bottomGradientFade = axs_hg999_reconcileBottomGradientFade(
+        binding.bottomGradientFade, shade, cellView, native, video);
 }
 
 // cell布局与原生播放器晚布局均从此处决策；仅几何确实改变时才创建快照。
@@ -1295,6 +1348,7 @@ static void axs_hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRes
             axs_hg999_applyEpisodeRenderGeometry(binding);
         } else {
             axs_hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted);
+            if (playerLayoutCompleted) axs_hg999_reconcileHomeBottomGradient(binding);
         }
     } @finally {
         if (axs_hg999_playerRenderGuard(cellView) == binding) {
@@ -1515,24 +1569,25 @@ static void axs_hg999_reconcilePlayerCellLayout(UIView *cellView) {
     CGFloat originalHeight = axs_hg999_savedNativeViewportHeight(listController);
     UIView *controlView = axs_hg999_cellControls(cellView);
     FQVShortVideoDataModel *model = axs_hg999_controlModelForCell(cellView);
-    if (!model || !isfinite(originalHeight) || originalHeight <= 0.0 ||
-        cellView.bounds.size.height <= originalHeight + 0.5 ||
-        ![controlView isDescendantOfView:cellView]) {
-        axs_hg999_restoreCellControlGeometry(cellView);
-        return;
+    CGRect baseline = CGRectZero;
+    CGFloat heightLimit = 0.0;
+    if (model && isfinite(originalHeight) && originalHeight > 0.0 &&
+        cellView.bounds.size.height > originalHeight + 0.5 &&
+        [controlView isDescendantOfView:cellView]) {
+        AxsHG999PlayerControlGeometry *state = axs_hg999_cellControlGeometry(cellView);
+        // 已限高时仍用原生框算越界，避免把插件处理后的高度误当原生高度。
+        baseline = axs_hg999_ownsPlayerControlFrame(state, cellView, controlView, model)
+            ? state.baseline : controlView.frame;
+        heightLimit = axs_hg999_videoPlayerCellIsPortrait(cellView) ? originalHeight :
+            axs_hg999_homeLandscapeControlHeight(listController, (FQVShortVideoPlayerCellView *)cellView,
+                                                controlView, model, baseline, originalHeight);
     }
-    AxsHG999PlayerControlGeometry *state = axs_hg999_cellControlGeometry(cellView);
-    // 当前已被限高时仍用原生框算越界；否则下一次布局会误判无需限高。
-    CGRect baseline = axs_hg999_ownsPlayerControlFrame(state, cellView, controlView, model)
-        ? state.baseline : controlView.frame;
-    CGFloat heightLimit = axs_hg999_videoPlayerCellIsPortrait(cellView) ? originalHeight :
-        axs_hg999_homeLandscapeControlHeight(listController, (FQVShortVideoPlayerCellView *)cellView,
-                                            controlView, model, baseline, originalHeight);
-    if (heightLimit <= 0.0) {
+    if (heightLimit > 0.0) {
+        axs_hg999_applyPlayerControlGeometry(cellView, controlView, model, baseline, heightLimit);
+    } else {
         axs_hg999_restoreCellControlGeometry(cellView);
-        return;
     }
-    axs_hg999_applyPlayerControlGeometry(cellView, controlView, model, baseline, heightLimit);
+    axs_hg999_reconcileHomeBottomGradient(axs_hg999_playerRenderBinding(cellView));
 }
 
 static void axs_hg999_reconcilePlayerCellPresentation(UIView *cellView, BOOL modelDisplayed) {
