@@ -16,8 +16,9 @@ items = read('Sources/AxsHG999TabBarItems.m')
 settings = read('Sources/AxsHG999FullscreenSetting.m')
 hooks = read('Hooks/AxsHG999VideoFullscreen.xm')
 private = read('Headers/AxsHG999Private.h')
-allhooks = '\n'.join(read(p) for p in subprocess.check_output(
-    ['rg', '--files', 'Hooks', '-g', '*.xm'], cwd=root, text=True).splitlines())
+# Enumerate with the standard library so macOS runners do not need rg.
+allhooks = '\n'.join(path.read_text() for path in sorted((root / 'Hooks').rglob('*.xm'))
+    if path.is_file())
 checks = {
     '独立页面入口保留原五项开关': 'if (section == 1) return 1' in page and
         '底栏隐藏' in page and 'UITableViewCellAccessoryDisclosureIndicator' in page and
