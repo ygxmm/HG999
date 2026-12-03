@@ -1856,3 +1856,167 @@ void axs_hg999_refreshVideoFeedLayout(void) {
         dispatch_async(dispatch_get_main_queue(), refresh);
     }
 }
+
+// The bottom episode/distribution card owns its own decorative backgrounds.
+// Only these background colors are cleared; text, arrow, progress and hit areas
+// remain untouched. Snapshot each native value and restore it on every inactive
+// or reused state, only while the value still equals the one we applied.
+static char axs_hg999_distributionBackgroundSnapshotKey;
+
+static BOOL axs_hg999_isClearBackgroundColor(UIColor *color) {
+    if (!color) return NO;
+    return [color isEqual:UIColor.clearColor] ||
+        CGColorEqualToColor(color.CGColor, UIColor.clearColor.CGColor);
+}
+
+@interface AxsHG999DistributionColorSnapshot : NSObject
+@property (nonatomic, weak) id target;
+@property (nonatomic, strong) UIColor *nativeColor;
+@property (nonatomic, assign) BOOL captured;
+@property (nonatomic, assign) BOOL layerTarget;
+- (void)applyToView:(UIView *)view;
+- (void)applyToLayer:(CALayer *)layer;
+- (void)restore;
+@end
+
+@implementation AxsHG999DistributionColorSnapshot
+
+- (void)restore {
+    id target = self.target;
+    if (!self.captured || !target) return;
+    if (self.layerTarget) {
+        CALayer *layer = (CALayer *)target;
+        if (layer.backgroundColor &&
+            CGColorEqualToColor(layer.backgroundColor, UIColor.clearColor.CGColor)) {
+            layer.backgroundColor = self.nativeColor.CGColor;
+        }
+    } else {
+        UIView *view = (UIView *)target;
+        if (axs_hg999_isClearBackgroundColor(view.backgroundColor)) {
+            view.backgroundColor = self.nativeColor;
+        }
+    }
+    self.target = nil;
+    self.nativeColor = nil;
+    self.captured = NO;
+}
+
+- (void)applyToView:(UIView *)view {
+    if (!view) { [self restore]; return; }
+    if (self.target != view || self.layerTarget) {
+        [self restore];
+        self.target = view;
+        self.nativeColor = view.backgroundColor;
+        self.captured = YES;
+        self.layerTarget = NO;
+    } else if (!axs_hg999_isClearBackgroundColor(view.backgroundColor)) {
+        // The native renderer wrote a newer value after our previous pass.
+        self.nativeColor = view.backgroundColor;
+    }
+    view.backgroundColor = UIColor.clearColor;
+}
+
+- (void)applyToLayer:(CALayer *)layer {
+    if (!layer) { [self restore]; return; }
+    if (self.target != layer || !self.layerTarget) {
+        [self restore];
+        self.target = layer;
+        self.nativeColor = layer.backgroundColor
+            ? [UIColor colorWithCGColor:layer.backgroundColor] : nil;
+        self.captured = YES;
+        self.layerTarget = YES;
+    } else if (!layer.backgroundColor ||
+               !CGColorEqualToColor(layer.backgroundColor, UIColor.clearColor.CGColor)) {
+        self.nativeColor = layer.backgroundColor
+            ? [UIColor colorWithCGColor:layer.backgroundColor] : nil;
+    }
+    layer.backgroundColor = UIColor.clearColor.CGColor;
+}
+
+@end
+
+@interface AxsHG999DistributionBackgroundSnapshot : NSObject
+@property (nonatomic, strong) AxsHG999DistributionColorSnapshot *container;
+@property (nonatomic, strong) AxsHG999DistributionColorSnapshot *subBackground;
+@property (nonatomic, strong) AxsHG999DistributionColorSnapshot *guideBackground;
+- (void)restore;
+@end
+
+@implementation AxsHG999DistributionBackgroundSnapshot
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _container = [[AxsHG999DistributionColorSnapshot alloc] init];
+        _subBackground = [[AxsHG999DistributionColorSnapshot alloc] init];
+        _guideBackground = [[AxsHG999DistributionColorSnapshot alloc] init];
+    }
+    return self;
+}
+- (void)restore {
+    [self.container restore];
+    [self.subBackground restore];
+    [self.guideBackground restore];
+}
+@end
+
+static FQVShortVideoPlayerCellView *axs_hg999_distributionOwnerCell(
+    SSShortVideoBottomDistributionView *distributionView) {
+    Class cellClass = objc_getClass("FQVShortVideoPlayerCellView");
+    if (!cellClass || !distributionView.window) return nil;
+    UIView *node = distributionView;
+    for (NSUInteger depth = 0; node && depth < 24; depth++, node = node.superview) {
+        if (node.hidden || node.alpha <= 0.01 || node.window != distributionView.window) return nil;
+        if ([node isKindOfClass:cellClass]) return (FQVShortVideoPlayerCellView *)node;
+    }
+    return nil;
+}
+
+static void axs_hg999_updateDistributionBackground(
+    SSShortVideoBottomDistributionView *distributionView) {
+    if (!distributionView) return;
+    FQVShortVideoPlayerCellView *cell = axs_hg999_distributionOwnerCell(distributionView);
+    BOOL active = cell && axs_hg999_fullscreenHomeListForCell(cell) != nil &&
+        axs_hg999_videoPlayerCellIsPortrait(cell);
+    AxsHG999DistributionBackgroundSnapshot *snapshot = objc_getAssociatedObject(
+        distributionView, &axs_hg999_distributionBackgroundSnapshotKey);
+    if (!active) {
+        [snapshot restore];
+        objc_setAssociatedObject(distributionView, &axs_hg999_distributionBackgroundSnapshotKey,
+                                 nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (!snapshot) {
+        snapshot = [[AxsHG999DistributionBackgroundSnapshot alloc] init];
+        objc_setAssociatedObject(distributionView, &axs_hg999_distributionBackgroundSnapshotKey,
+                                 snapshot, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+
+    // Clear only the distribution container and its confirmed background layers.
+    [snapshot.container applyToView:distributionView];
+    [snapshot.subBackground applyToView:distributionView.subBackgroundView];
+    [snapshot.guideBackground applyToLayer:distributionView.seriesGuideBackgroundLayer];
+}
+
+%hook SSShortVideoBottomDistributionView
+
+- (void)layoutSubviews {
+    %orig;
+    axs_hg999_updateDistributionBackground(self);
+}
+
+- (void)didMoveToWindow {
+    %orig;
+    axs_hg999_updateDistributionBackground(self);
+}
+
+- (void)didMoveToSuperview {
+    %orig;
+    axs_hg999_updateDistributionBackground(self);
+}
+
+- (void)setHidden:(BOOL)hidden {
+    %orig;
+    axs_hg999_updateDistributionBackground(self);
+}
+
+%end

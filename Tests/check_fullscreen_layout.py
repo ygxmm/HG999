@@ -122,6 +122,21 @@ checks = {
         and registered["SSShortVideoRightInteractionView", "-", "pointInside:withEvent:"] == 1
         and mute.count("commitAfterNativeLayoutForInfoView:") >= 3
     ),
+    "首页全屏时只透明短剧信息条背景且可逆恢复": (
+        all(x in layout for x in [
+            "%hook SSShortVideoBottomDistributionView", "axs_hg999_fullscreenHomeListForCell(cell)",
+            "axs_hg999_videoPlayerCellIsPortrait(cell)", "subBackgroundView",
+            "seriesGuideBackgroundLayer", "axs_hg999_distributionBackgroundSnapshotKey",
+            "[snapshot restore]", "view.backgroundColor = UIColor.clearColor",
+            "layer.backgroundColor = UIColor.clearColor.CGColor",
+        ])
+        and all(x in native for x in ["@interface SSShortVideoBottomDistributionView : UIView",
+                                      "seriesGuideBackgroundLayer", "subBackgroundView"])
+        and all(x not in layout[layout.find("static void axs_hg999_updateDistributionBackground"):]
+                for x in ["contentView.alpha =", "arrowImageView.hidden =", "progressView.hidden ="])
+        and not any(x in layout[layout.find("static void axs_hg999_updateDistributionBackground"):]
+                    for x in ["distributionView.alpha = 0", "distributionView.hidden = YES"])
+    ),
     "生产C几何与事件序列覆盖头像/收藏优先及无收藏安全": mute_production_c_tests.startswith("PASS production C:") and "missing collect" in mute_production_c_tests,
     "按钮绑定遵循原生布局与复用并避免全局扫描": not any(x in mute for x in [
         "NSTimer", "CADisplayLink", "dispatch_after", "recursiveDescription",
@@ -129,7 +144,7 @@ checks = {
     ]) and "FQVShortVideoVPlayerControlView" not in mute and "SSShortVideoOutterSeriesInfoView" not in mute,
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
     "全部具体 Hook 类和 selector 只有一个注册位置": (
-        len(hooks) == len(scoped_classes) == 23 and sum(registered.values()) == 44
+        len(hooks) == len(scoped_classes) == 24 and sum(registered.values()) == 48
         and all(n == 1 for n in registered.values())
         and not any(c.startswith("UI") for c in scoped_classes)
     ),
