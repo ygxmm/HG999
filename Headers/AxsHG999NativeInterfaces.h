@@ -166,7 +166,9 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 - (void)updatePlayerLayout;
 @end
 
-@class SSShortVideoDistributionContentBaseView;
+@interface SSShortVideoDistributionContentBaseView : UIView
+@end
+
 @interface SSShortVideoBottomDistributionView : UIView
 @property (nonatomic, readonly, strong) SSShortVideoDistributionContentBaseView *contentView;
 @property (nonatomic, strong) CALayer *seriesGuideBackgroundLayer;
