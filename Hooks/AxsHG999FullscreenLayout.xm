@@ -1874,6 +1874,9 @@ static BOOL axs_hg999_isClearBackgroundColor(UIColor *color) {
 @property (nonatomic, strong) UIColor *nativeColor;
 @property (nonatomic, assign) BOOL captured;
 @property (nonatomic, assign) BOOL layerTarget;
+@property (nonatomic, assign) BOOL nativeOpaque;
+@property (nonatomic, assign) BOOL appliedOpaque;
+@property (nonatomic, assign) BOOL hasAppliedOpaque;
 - (void)applyToView:(UIView *)view;
 - (void)applyToLayer:(CALayer *)layer;
 - (void)restore;
@@ -1895,10 +1898,14 @@ static BOOL axs_hg999_isClearBackgroundColor(UIColor *color) {
         if (axs_hg999_isClearBackgroundColor(view.backgroundColor)) {
             view.backgroundColor = self.nativeColor;
         }
+        if (self.hasAppliedOpaque && view.opaque == self.appliedOpaque) {
+            view.opaque = self.nativeOpaque;
+        }
     }
     self.target = nil;
     self.nativeColor = nil;
     self.captured = NO;
+    self.hasAppliedOpaque = NO;
 }
 
 - (void)applyToView:(UIView *)view {
@@ -1907,12 +1914,20 @@ static BOOL axs_hg999_isClearBackgroundColor(UIColor *color) {
         [self restore];
         self.target = view;
         self.nativeColor = view.backgroundColor;
+        self.nativeOpaque = view.opaque;
+        self.hasAppliedOpaque = NO;
         self.captured = YES;
         self.layerTarget = NO;
     } else if (!axs_hg999_isClearBackgroundColor(view.backgroundColor)) {
         // The native renderer wrote a newer value after our previous pass.
         self.nativeColor = view.backgroundColor;
     }
+    if (self.hasAppliedOpaque && view.opaque != self.appliedOpaque) {
+        self.nativeOpaque = view.opaque;
+    }
+    view.opaque = NO;
+    self.appliedOpaque = NO;
+    self.hasAppliedOpaque = YES;
     view.backgroundColor = UIColor.clearColor;
 }
 
@@ -1925,6 +1940,7 @@ static BOOL axs_hg999_isClearBackgroundColor(UIColor *color) {
             ? [UIColor colorWithCGColor:layer.backgroundColor] : nil;
         self.captured = YES;
         self.layerTarget = YES;
+        self.hasAppliedOpaque = NO;
     } else if (!layer.backgroundColor ||
                !CGColorEqualToColor(layer.backgroundColor, UIColor.clearColor.CGColor)) {
         self.nativeColor = layer.backgroundColor
@@ -1937,6 +1953,7 @@ static BOOL axs_hg999_isClearBackgroundColor(UIColor *color) {
 
 @interface AxsHG999DistributionBackgroundSnapshot : NSObject
 @property (nonatomic, strong) AxsHG999DistributionColorSnapshot *container;
+@property (nonatomic, strong) AxsHG999DistributionColorSnapshot *content;
 @property (nonatomic, strong) AxsHG999DistributionColorSnapshot *subBackground;
 @property (nonatomic, strong) AxsHG999DistributionColorSnapshot *guideBackground;
 - (void)restore;
@@ -1947,6 +1964,7 @@ static BOOL axs_hg999_isClearBackgroundColor(UIColor *color) {
     self = [super init];
     if (self) {
         _container = [[AxsHG999DistributionColorSnapshot alloc] init];
+        _content = [[AxsHG999DistributionColorSnapshot alloc] init];
         _subBackground = [[AxsHG999DistributionColorSnapshot alloc] init];
         _guideBackground = [[AxsHG999DistributionColorSnapshot alloc] init];
     }
@@ -1954,6 +1972,7 @@ static BOOL axs_hg999_isClearBackgroundColor(UIColor *color) {
 }
 - (void)restore {
     [self.container restore];
+    [self.content restore];
     [self.subBackground restore];
     [self.guideBackground restore];
 }
@@ -1993,11 +2012,19 @@ static void axs_hg999_updateDistributionBackground(
 
     // Clear only the distribution container and its confirmed background layers.
     [snapshot.container applyToView:distributionView];
+    [snapshot.content applyToView:distributionView.contentView];
     [snapshot.subBackground applyToView:distributionView.subBackgroundView];
     [snapshot.guideBackground applyToLayer:distributionView.seriesGuideBackgroundLayer];
 }
 
 %hook SSShortVideoBottomDistributionView
+
+- (void)renderWithModel:(id)model {
+    %orig(model);
+    // Native render reassigns the gray content/sub-background colors after layout.
+    // Reconcile only after that authoritative write so the fullscreen video shows through.
+    axs_hg999_updateDistributionBackground(self);
+}
 
 - (void)layoutSubviews {
     %orig;
