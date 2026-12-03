@@ -126,9 +126,10 @@ checks = {
         all(x in layout for x in [
             "%hook SSShortVideoBottomDistributionView", "- (void)renderWithModel:(id)model",
             "%orig(model);", "axs_hg999_updateDistributionBackground(self);",
-            "axs_hg999_fullscreenHomeListForCell(cell)",
-            "axs_hg999_videoPlayerCellIsPortrait(cell)", "subBackgroundView",
-            "seriesGuideBackgroundLayer", "axs_hg999_distributionBackgroundSnapshotKey",
+            "FQVShortVideoPlayerCellView *cell = axs_hg999_distributionOwnerCell(distributionView);",
+            "axs_hg999_distributionBelongsToActiveFullscreenHome(cell)",
+            "axs_hg999_isActiveEpisodeCell(cell)", "BOOL active = activeHomeFeed || activeEpisode;",
+            "subBackgroundView", "seriesGuideBackgroundLayer", "axs_hg999_distributionBackgroundSnapshotKey",
             "[snapshot restore]", "view.backgroundColor = UIColor.clearColor",
             "view.opaque = NO", "snapshot.content applyToView:distributionView.contentView",
             "distributionView.contentView", "layer.backgroundColor = UIColor.clearColor.CGColor",
@@ -138,11 +139,20 @@ checks = {
                                       "@property (nonatomic, strong) UIView *subBackgroundView;",
                                       "renderWithModel:(id)model",
                                       "seriesGuideBackgroundLayer"])
+        and "axs_hg999_videoPlayerCellIsPortrait(cell)" not in layout[layout.find("static void axs_hg999_updateDistributionBackground"):layout.find("%hook SSShortVideoBottomDistributionView")]
         and all(x not in layout[layout.find("static void axs_hg999_updateDistributionBackground"):]
                 for x in ["contentView.alpha =", "contentView.hidden = YES",
                           "arrowImageView.hidden =", "progressView.hidden ="])
         and not any(x in layout[layout.find("static void axs_hg999_updateDistributionBackground"):]
                     for x in ["distributionView.alpha = 0", "distributionView.hidden = YES"])
+    ),
+    "首页分集列表切换后仍透明短剧背景": (
+        "axs_hg999_distributionBelongsToActiveFullscreenHome(cell)" in layout and
+        "axs_hg999_isActiveEpisodeCell(cell)" in layout and
+        "BOOL active = activeHomeFeed || activeEpisode;" in layout and
+        "[selectedTab isKindOfClass:feedClass]" in layout and
+        "[navigationHost isKindOfClass:listClass]" in layout and
+        "player.currentVideoDataModel == model" in layout
     ),
     "生产C几何与事件序列覆盖头像/收藏优先及无收藏安全": mute_production_c_tests.startswith("PASS production C:") and "missing collect" in mute_production_c_tests,
     "按钮绑定遵循原生布局与复用并避免全局扫描": not any(x in mute for x in [

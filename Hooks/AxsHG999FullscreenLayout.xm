@@ -1990,12 +1990,49 @@ static FQVShortVideoPlayerCellView *axs_hg999_distributionOwnerCell(
     return nil;
 }
 
+static BOOL axs_hg999_distributionBelongsToActiveFullscreenHome(UIView *cellView) {
+    if (!cellView || !cellView.window ||
+        ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
+        !axs_hg999_isVideoFullscreenEnabled()) {
+        return NO;
+    }
+
+    SSTabBarController *root = axs_hg999_rootTabBarController();
+    UIViewController *selectedTab = axs_hg999_selectedTabTopController(root);
+    Class feedClass = objc_getClass("SSVideoSeriesFeedViewController");
+    Class listClass = objc_getClass("FQVShortVideoListViewController");
+    if (!root || !feedClass || !listClass || ![selectedTab isKindOfClass:feedClass]) {
+        return NO;
+    }
+
+    UIViewController *navigationHost = axs_hg999_rootNavigationHost(root);
+    UIViewController *list = nil;
+    if (navigationHost == root) {
+        // Ordinary embedded homepage feed: only the selected category's list owns this card.
+        list = axs_hg999_findActiveHomeFeedListController(selectedTab);
+    } else if ([navigationHost isKindOfClass:listClass]) {
+        // Redfruit may promote the currently scrolled feed list to the root navigation top.
+        // Require the home tab to remain selected; another tab's pushed list must not match.
+        list = navigationHost;
+    }
+
+    FQVShortVideoListPlayer *player = axs_hg999_listPlayerForController(list);
+    UIViewController *currentDataOwner = player && [player respondsToSelector:@selector(viewController)]
+        ? player.viewController : nil;
+    FQVShortVideoDataModel *model = [cellView respondsToSelector:@selector(model)]
+        ? ((FQVShortVideoPlayerCellView *)cellView).model : nil;
+    return list && list.isViewLoaded && list.view.window == cellView.window &&
+        [cellView isDescendantOfView:list.view] && currentDataOwner == list &&
+        player.currentVideoDataModel == model;
+}
+
 static void axs_hg999_updateDistributionBackground(
     SSShortVideoBottomDistributionView *distributionView) {
     if (!distributionView) return;
     FQVShortVideoPlayerCellView *cell = axs_hg999_distributionOwnerCell(distributionView);
-    BOOL active = cell && axs_hg999_fullscreenHomeListForCell(cell) != nil &&
-        axs_hg999_videoPlayerCellIsPortrait(cell);
+    BOOL activeHomeFeed = cell && axs_hg999_distributionBelongsToActiveFullscreenHome(cell);
+    BOOL activeEpisode = cell && axs_hg999_isActiveEpisodeCell(cell);
+    BOOL active = activeHomeFeed || activeEpisode;
     AxsHG999DistributionBackgroundSnapshot *snapshot = objc_getAssociatedObject(
         distributionView, &axs_hg999_distributionBackgroundSnapshotKey);
     if (!active) {
