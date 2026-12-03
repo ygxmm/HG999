@@ -174,6 +174,7 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @property (nonatomic, strong) CALayer *seriesGuideBackgroundLayer;
 @property (nonatomic, strong) UIView *subBackgroundView;
 - (void)renderWithModel:(id)model;
+- (void)updateSeriesGuideVisibility:(BOOL)visible;
 @end
 
 @interface FQVShortVideoCellView : UIView

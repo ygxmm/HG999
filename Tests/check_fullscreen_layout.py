@@ -7,6 +7,8 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 layout = (root / "Hooks/AxsHG999FullscreenLayout.xm").read_text(encoding="utf-8")
+distribution_path = root / "Hooks/AxsHG999DistributionBackground.xm"
+distribution = distribution_path.read_text(encoding="utf-8") if distribution_path.is_file() else ""
 style = (root / "Hooks/AxsHG999VideoFullscreen.xm").read_text(encoding="utf-8")
 mute = (root / "Hooks/AxsHG999MuteButton.xm").read_text(encoding="utf-8")
 setting = (root / "Sources/AxsHG999FullscreenSetting.m").read_text(encoding="utf-8")
@@ -40,6 +42,16 @@ with tempfile.TemporaryDirectory() as temp_dir:
     ], check=True)
     mute_production_c_tests = subprocess.run([str(c_binary)], check=True, text=True,
                                              capture_output=True).stdout.strip()
+    distribution_production_c_tests = ""
+    if (root / "Headers/AxsHG999DistributionBackgroundPolicy.h").is_file():
+        c_binary = Path(temp_dir) / "distribution-background-test"
+        subprocess.run([
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            str(root / "Tests/check_distribution_background.c"), "-o", str(c_binary),
+        ], check=True)
+        distribution_production_c_tests = subprocess.run(
+            [str(c_binary)], check=True, text=True, capture_output=True,
+        ).stdout.strip()
 
 checks = {
     "插件只注入红果": filter_plist["Filter"]["Bundles"] == ["com.phoenix.video"],
@@ -122,37 +134,31 @@ checks = {
         and registered["SSShortVideoRightInteractionView", "-", "pointInside:withEvent:"] == 1
         and mute.count("commitAfterNativeLayoutForInfoView:") >= 3
     ),
-    "首页全屏时只透明短剧信息条背景且可逆恢复": (
-        all(x in layout for x in [
-            "%hook SSShortVideoBottomDistributionView", "- (void)renderWithModel:(id)model",
-            "%orig(model);", "axs_hg999_updateDistributionBackground(self);",
-            "FQVShortVideoPlayerCellView *cell = axs_hg999_distributionOwnerCell(distributionView);",
-            "axs_hg999_distributionBelongsToActiveFullscreenHome(cell)",
-            "axs_hg999_isActiveEpisodeCell(cell)", "BOOL active = activeHomeFeed || activeEpisode;",
-            "subBackgroundView", "seriesGuideBackgroundLayer", "axs_hg999_distributionBackgroundSnapshotKey",
-            "[snapshot restore]", "view.backgroundColor = UIColor.clearColor",
-            "view.opaque = NO", "snapshot.content applyToView:distributionView.contentView",
-            "distributionView.contentView", "layer.backgroundColor = UIColor.clearColor.CGColor",
+    "所有页面复用同一短剧条透明入口，不依赖页面或播放器模型": (
+        "%hook SSShortVideoBottomDistributionView" not in layout
+        and "axs_hg999_distributionBelongsToActiveFullscreenHome" not in source
+        and all(x in distribution for x in [
+            "%hook SSShortVideoBottomDistributionView",
+            "axs_hg999_distributionBackgroundAction(mounted,",
+            "axs_hg999_isEnabled]", "axs_hg999_isVideoFullscreenEnabled()",
+            "AxsHG999PreferencesChanged", "weakObjectsHashTable",
+            "didMoveToWindow", "[style restore]",
+        ])
+        and not re.search(r"selectedTab|NavigationHost|listVCContext|currentVideoDataModel|Portrait", distribution)
+        and distribution_production_c_tests == "PASS distribution: mounted, close, reuse, nested repaint"
+    ),
+    "短剧条只处理确切背景，原生重绘之后提交": (
+        all(x in distribution for x in [
+            "card.contentView", "card.subBackgroundView", "card.seriesGuideBackgroundLayer",
+            "[view isDescendantOfView:card]", "view.backgroundColor = UIColor.clearColor",
+            "view.opaque = NO", "axs_hg999_endDistributionNativeUpdate(self, style);",
         ])
         and all(x in native for x in ["@interface SSShortVideoBottomDistributionView : UIView",
-                                      "@property (nonatomic, readonly, strong) SSShortVideoDistributionContentBaseView *contentView;",
-                                      "@property (nonatomic, strong) UIView *subBackgroundView;",
-                                      "renderWithModel:(id)model",
-                                      "seriesGuideBackgroundLayer"])
-        and "axs_hg999_videoPlayerCellIsPortrait(cell)" not in layout[layout.find("static void axs_hg999_updateDistributionBackground"):layout.find("%hook SSShortVideoBottomDistributionView")]
-        and all(x not in layout[layout.find("static void axs_hg999_updateDistributionBackground"):]
-                for x in ["contentView.alpha =", "contentView.hidden = YES",
-                          "arrowImageView.hidden =", "progressView.hidden ="])
-        and not any(x in layout[layout.find("static void axs_hg999_updateDistributionBackground"):]
-                    for x in ["distributionView.alpha = 0", "distributionView.hidden = YES"])
-    ),
-    "首页分集列表切换后仍透明短剧背景": (
-        "axs_hg999_distributionBelongsToActiveFullscreenHome(cell)" in layout and
-        "axs_hg999_isActiveEpisodeCell(cell)" in layout and
-        "BOOL active = activeHomeFeed || activeEpisode;" in layout and
-        "[selectedTab isKindOfClass:feedClass]" in layout and
-        "[navigationHost isKindOfClass:listClass]" in layout and
-        "player.currentVideoDataModel == model" in layout
+                                      "renderWithModel:(id)model", "updateSeriesGuideVisibility:(BOOL)visible"])
+        and not re.search(r"\.(alpha|frame|userInteractionEnabled)\s*=|view\.hidden\s*=", distribution)
+        and registered["SSShortVideoBottomDistributionView", "-", "layoutSubviews"] == 1
+        and registered["SSShortVideoBottomDistributionView", "-", "renderWithModel:"] == 1
+        and registered["SSShortVideoBottomDistributionView", "-", "updateSeriesGuideVisibility:"] == 1
     ),
     "生产C几何与事件序列覆盖头像/收藏优先及无收藏安全": mute_production_c_tests.startswith("PASS production C:") and "missing collect" in mute_production_c_tests,
     "按钮绑定遵循原生布局与复用并避免全局扫描": not any(x in mute for x in [
@@ -161,7 +167,7 @@ checks = {
     ]) and "FQVShortVideoVPlayerControlView" not in mute and "SSShortVideoOutterSeriesInfoView" not in mute,
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
     "全部具体 Hook 类和 selector 只有一个注册位置": (
-        len(hooks) == len(scoped_classes) == 24 and sum(registered.values()) == 49
+        len(hooks) == len(scoped_classes) == 24 and sum(registered.values()) == 48
         and all(n == 1 for n in registered.values())
         and not any(c.startswith("UI") for c in scoped_classes)
     ),
