@@ -97,6 +97,9 @@ jobs:
       - name: Verify player render lifecycle contract
         run: python3 Tests/check_player_render_lifecycle.py
 
+      - name: Verify individual tab hiding and centered layout
+        run: python3 Tests/check_tabbar_items.py
+
       - name: Verify reversible tab bar transparency contract
         run: python3 Tests/check_tabbar_setter_contract.py
 

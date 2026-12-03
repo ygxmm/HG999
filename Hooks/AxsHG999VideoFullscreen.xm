@@ -162,8 +162,11 @@ static void axs_hg999_beginNativeTabBarUpdate(SSTabBar *tabBar) {
     if (!axs_hg999_isRootTabBar(tabBar)) {
         return;
     }
-    axs_hg999_restoreRootTabBarBackgroundViews(tabBar);
     NSMutableDictionary *state = axs_hg999_tabBarState(tabBar);
+    if ([state[@"updateDepth"] integerValue] == 0) {
+        axs_hg999_restoreTabBarItems(tabBar);
+    }
+    axs_hg999_restoreRootTabBarBackgroundViews(tabBar);
     if (!state[@"nativeBackgroundColor"]) {
         axs_hg999_rememberNativeBackgroundColor(tabBar, tabBar.backgroundColor);
     }
@@ -193,9 +196,36 @@ static void axs_hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
         axs_hg999_restoreRootTabBarBackgroundViews(tabBar);
         axs_hg999_writeNativeBackgroundColor(tabBar);
     }
+    // 沿用已有 apply/layout/settle 事务，透明与逐项隐藏各有独立状态。
+    axs_hg999_applyTabBarItems(tabBar);
 }
 
 %hook SSTabBar
+
+// 原生重建/复用前归还按钮状态，避免旧 hidden 遗留到新的 item。
+- (void)setItems:(NSArray *)items {
+    axs_hg999_beginNativeTabBarUpdate(self);
+    %orig;
+    axs_hg999_endNativeTabBarUpdate(self);
+}
+
+- (void)setItems:(NSArray *)items animated:(BOOL)animated {
+    axs_hg999_beginNativeTabBarUpdate(self);
+    %orig;
+    axs_hg999_endNativeTabBarUpdate(self);
+}
+
+- (void)setupTabBarButtons {
+    axs_hg999_beginNativeTabBarUpdate(self);
+    %orig;
+    axs_hg999_endNativeTabBarUpdate(self);
+}
+
+- (void)updateItem:(id)item index:(long long)index {
+    axs_hg999_beginNativeTabBarUpdate(self);
+    %orig;
+    axs_hg999_endNativeTabBarUpdate(self);
+}
 
 - (void)setBackgroundColor:(UIColor *)color {
     if (!axs_hg999_isRootTabBar(self)) {

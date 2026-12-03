@@ -1,0 +1,111 @@
+#import "AxsHG999Private.h"
+
+@interface AxsHG999TabItemSwitch : UISwitch
+@property (nonatomic, strong) NSNumber *axs_hg999_itemType;
+@end
+@implementation AxsHG999TabItemSwitch
+@end
+
+@interface AxsHG999TabBarSettingsViewController ()
+@property (nonatomic, copy) NSArray<NSDictionary *> *axs_hg999_options;
+@end
+
+@implementation AxsHG999TabBarSettingsViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.navigationItem.title = @"底栏隐藏";
+    self.tableView.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.tableView.rowHeight = 48.0;
+    self.tableView.sectionHeaderHeight = 0.01;
+    self.tableView.sectionFooterHeight = UITableViewAutomaticDimension;
+    if (@available(iOS 15.0, *)) self.tableView.sectionHeaderTopPadding = 0.0;
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    // 导航显示和返回直接继承 HG999 设置页，不另写一套恢复逻辑。
+    self.axs_hg999_options = axs_hg999_tabBarItemOptions();
+    [self.tableView reloadData];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return section == 0 ? self.axs_hg999_options.count : 0;
+}
+
+- (void)axs_hg999_hiddenItemChanged:(AxsHG999TabItemSwitch *)sender {
+    NSNumber *type = sender.axs_hg999_itemType;
+    // 列表顺序或标题在原生重建后可能变化，只用同一个真实 type 继续设置。
+    BOOL currentTypeExists = NO;
+    for (NSDictionary *option in axs_hg999_tabBarItemOptions()) {
+        if ([option[@"type"] isEqual:type]) { currentTypeExists = YES; break; }
+    }
+    if (!type || !currentTypeExists ||
+        !axs_hg999_setTabBarItemHidden(type.integerValue, sender.isOn)) {
+        [sender setOn:type ? axs_hg999_isTabBarItemHidden(type.integerValue) : NO
+              animated:YES];
+        if (!currentTypeExists) {
+            self.axs_hg999_options = axs_hg999_tabBarItemOptions();
+            [self.tableView reloadData];
+        }
+    }
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView
+         cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section != 0 || indexPath.row < 0 ||
+        (NSUInteger)indexPath.row >= self.axs_hg999_options.count)
+        return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                      reuseIdentifier:nil];
+    static NSString * const reuseID = @"AxsHG999.tabItemHidden";
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:reuseID];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                           reuseIdentifier:reuseID];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.backgroundColor = UIColor.clearColor;
+    cell.contentView.backgroundColor = UIColor.clearColor;
+    if (!cell.backgroundView) cell.backgroundView = [[UIView alloc] initWithFrame:CGRectZero];
+    UIView *card = cell.backgroundView;
+    card.backgroundColor = axs_hg999_settingsCardColor();
+    card.layer.cornerRadius = 9.0;
+    card.layer.masksToBounds = YES;
+    CACornerMask corners = 0;
+    if (indexPath.row == 0) corners |= kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+    if ((NSUInteger)indexPath.row + 1 == self.axs_hg999_options.count)
+        corners |= kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+    card.layer.maskedCorners = corners;
+    NSDictionary *option = self.axs_hg999_options[indexPath.row];
+    NSNumber *type = option[@"type"];
+    cell.textLabel.text = [@"隐藏" stringByAppendingString:option[@"title"]];
+    cell.textLabel.textColor = UIColor.labelColor;
+    AxsHG999TabItemSwitch *toggle = [cell.accessoryView isKindOfClass:AxsHG999TabItemSwitch.class]
+        ? (AxsHG999TabItemSwitch *)cell.accessoryView : nil;
+    if (!toggle) {
+        toggle = [[AxsHG999TabItemSwitch alloc] initWithFrame:CGRectZero];
+        [toggle addTarget:self action:@selector(axs_hg999_hiddenItemChanged:)
+        forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = toggle;
+    }
+    toggle.axs_hg999_itemType = type;
+    toggle.accessibilityLabel = cell.textLabel.text;
+    toggle.onTintColor = [UIColor colorWithRed:(233.0 / 255.0) green:(126.0 / 255.0)
+                                        blue:(49.0 / 255.0) alpha:1.0];
+    [toggle setOn:axs_hg999_isTabBarItemHidden(type.integerValue) animated:NO];
+    return cell;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
+    return section == 0 ? UITableViewAutomaticDimension : 0.01;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section != 0) return nil;
+    if (self.axs_hg999_options.count == 0)
+        return @"暂未取得原生底栏项目，返回后重新打开此页。";
+    return @"开关打开即隐藏该项，其余项目自动均分居中；关闭即恢复。仅隐藏入口，不切换当前页面、不改变底栏高度，与底栏背景透明独立。全部隐藏后可在此页重新打开。";
+}
+
+@end

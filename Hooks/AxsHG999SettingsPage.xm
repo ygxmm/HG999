@@ -62,10 +62,11 @@
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 1;
+    return 2;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (section == 1) return 1;
     return section == 0 ? 5 : 0;
 }
 
@@ -89,6 +90,23 @@
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section == 1 && indexPath.row == 0) {
+        static NSString * const entryID = @"AxsHG999.tabBarHiddenEntry";
+        UITableViewCell *entry = [tableView dequeueReusableCellWithIdentifier:entryID];
+        if (!entry) entry = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                                  reuseIdentifier:entryID];
+        entry.textLabel.text = @"底栏隐藏";
+        entry.textLabel.textColor = UIColor.labelColor;
+        entry.backgroundColor = UIColor.clearColor;
+        entry.contentView.backgroundColor = UIColor.clearColor;
+        if (!entry.backgroundView) entry.backgroundView = [[UIView alloc] initWithFrame:CGRectZero];
+        entry.backgroundView.backgroundColor = axs_hg999_settingsCardColor();
+        entry.backgroundView.layer.cornerRadius = 9.0;
+        entry.backgroundView.layer.masksToBounds = YES;
+        entry.accessoryView = nil;
+        entry.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        return entry;
+    }
     if (indexPath.section != 0 || indexPath.row < 0 || indexPath.row > 4) {
         return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
                                       reuseIdentifier:nil];
@@ -153,6 +171,15 @@
         [toggle setOn:axs_hg999_isStartupMuteEnabled() animated:NO];
     }
     return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section != 1 || indexPath.row != 0 ||
+        self.navigationController.topViewController != self) return;
+    AxsHG999TabBarSettingsViewController *page = [[AxsHG999TabBarSettingsViewController alloc]
+        initWithStyle:UITableViewStyleInsetGrouped];
+    [self.navigationController pushViewController:page animated:YES];
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {

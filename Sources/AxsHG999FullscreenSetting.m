@@ -51,6 +51,25 @@ BOOL axs_hg999_setTabBarBackgroundTransparent(BOOL enabled) {
     return YES;
 }
 
+// 与旧的全屏/透明合并键无关；每个原生 type 都有独立开关，默认全部显示。
+static NSString *axs_hg999_tabBarItemHiddenKey(NSInteger itemType) {
+    return [NSString stringWithFormat:@"tab_bar_item_hidden_%ld", (long)itemType];
+}
+
+BOOL axs_hg999_isTabBarItemHidden(NSInteger itemType) {
+    id value = [[AxsHG999Config axs_hg999_shared]
+        axs_hg999_valueForKey:axs_hg999_tabBarItemHiddenKey(itemType) defaultValue:@NO];
+    return [value isKindOfClass:NSNumber.class] && [value boolValue];
+}
+
+BOOL axs_hg999_setTabBarItemHidden(NSInteger itemType, BOOL hidden) {
+    if (!axs_hg999_writeBooleanPreference(axs_hg999_tabBarItemHiddenKey(itemType), hidden)) {
+        return NO;
+    }
+    axs_hg999_refreshTabBarItems();
+    return YES;
+}
+
 static NSString * const axs_hg999_filterShortVideoAdsKey = @"filter_short_video_ads";
 
 BOOL axs_hg999_isShortVideoAdFilterEnabled(void) {

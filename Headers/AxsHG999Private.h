@@ -39,6 +39,10 @@ UIColor *axs_hg999_settingsCardColor(void);
 @interface AxsHG999SettingsViewController : UITableViewController
 @end
 
+// 共用既有导航/返回行为，也保持现有全屏模块对 HG999 设置页的识别。
+@interface AxsHG999TabBarSettingsViewController : AxsHG999SettingsViewController
+@end
+
 #if defined(__cplusplus)
 extern "C" {
 #endif
@@ -47,6 +51,13 @@ BOOL axs_hg999_isVideoFullscreenEnabled(void);
 BOOL axs_hg999_setVideoFullscreenEnabled(BOOL enabled);
 BOOL axs_hg999_isTabBarBackgroundTransparent(void);
 BOOL axs_hg999_setTabBarBackgroundTransparent(BOOL enabled);
+// 用原生 SSTabBarButtonItem.type 持久化，不依赖按钮下标或本地化文案。
+void axs_hg999_refreshTabBarItems(void);
+BOOL axs_hg999_isTabBarItemHidden(NSInteger itemType);
+BOOL axs_hg999_setTabBarItemHidden(NSInteger itemType, BOOL hidden);
+NSArray<NSDictionary *> *axs_hg999_tabBarItemOptions(void);
+void axs_hg999_restoreTabBarItems(SSTabBar *tabBar);
+void axs_hg999_applyTabBarItems(SSTabBar *tabBar);
 BOOL axs_hg999_isShortVideoAdFilterEnabled(void);
 BOOL axs_hg999_setShortVideoAdFilterEnabled(BOOL enabled);
 void axs_hg999_refreshShortVideoAdFilter(void);

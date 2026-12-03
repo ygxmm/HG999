@@ -63,7 +63,16 @@
 @property (nonatomic, assign) double buttonAlpha;
 @end
 
+// Eggplant 7.4.7.32 SSTabBarButtonItemProtocol 的实际使用子集。
+@protocol SSTabBarButtonItemProtocol <NSObject>
+- (int)type;
+- (NSString *)title;
+- (UIControl *)tabBarButton;
+@end
+
 @interface SSTabBar : UIView
+@property (nonatomic, copy) NSArray<id<SSTabBarButtonItemProtocol>> *items;
+@property (nonatomic, copy) NSArray<UIControl *> *tabBarButtons;
 @property (nonatomic, strong) SSTabBarAppearanceStyle *appearanceStyle;
 @property (nonatomic, strong) UIView *contentView;
 @property (nonatomic, strong) UIView *lineView;
