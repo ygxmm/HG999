@@ -101,9 +101,7 @@
                                      reuseIdentifier:reuseIdentifier];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
     }
-    // UIKit's listGroupedCellConfiguration did not render in the shipped page.
-    // Draw the native sampled #1c1c1c fill explicitly across the inset-grouped rows;
-    // round only the outside corners so the five options form one continuous card.
+    // 使用实际的 backgroundView 填色；只给首尾行的外侧设置圆角，保留整组卡片。
     cell.backgroundColor = UIColor.clearColor;
     cell.contentView.backgroundColor = UIColor.clearColor;
     UIView *cardBackground = cell.backgroundView;
@@ -111,10 +109,7 @@
         cardBackground = [[UIView alloc] initWithFrame:CGRectZero];
         cell.backgroundView = cardBackground;
     }
-    cardBackground.backgroundColor = [UIColor colorWithRed:(28.0 / 255.0)
-                                                       green:(28.0 / 255.0)
-                                                        blue:(28.0 / 255.0)
-                                                       alpha:1.0];
+    cardBackground.backgroundColor = axs_hg999_settingsCardColor();
     cardBackground.layer.cornerRadius = 9.0;
     cardBackground.layer.masksToBounds = YES;
     if (indexPath.row == 0) {

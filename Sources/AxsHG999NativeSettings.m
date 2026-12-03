@@ -2,6 +2,20 @@
 
 #import "AxsHG999Private.h"
 
+UIColor *axs_hg999_settingsCardColor(void) {
+    static UIColor *color;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        const CGFloat gray = 28.0 / 255.0;
+        UIColor *dark = [UIColor colorWithRed:gray green:gray blue:gray alpha:1.0];
+        // 红果原生外观下发到窗口；保留动态颜色，让各视图按自己的 trait 刷新。
+        color = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
+            return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? dark : UIColor.whiteColor;
+        }];
+    });
+    return color;
+}
+
 // 通过运行时名称查找原生单元格，避免把红果私有类链接到插件二进制。
 UITableViewCell *axs_hg999_dequeueNativeSettingCell(UITableView *tableView,
                                                      NSString *reuseIdentifier) {

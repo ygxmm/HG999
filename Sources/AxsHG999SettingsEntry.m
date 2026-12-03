@@ -14,10 +14,7 @@
     if (!self) return nil;
     self.backgroundColor = UIColor.clearColor;
     _cardView = [[UIView alloc] initWithFrame:CGRectZero];
-    _cardView.backgroundColor = [UIColor colorWithRed:(28.0 / 255.0)
-                                                green:(28.0 / 255.0)
-                                                 blue:(28.0 / 255.0)
-                                                alpha:1.0];
+    _cardView.backgroundColor = axs_hg999_settingsCardColor();
     _cardView.layer.cornerRadius = 9.0;
     _cardView.layer.masksToBounds = YES;
     [self addSubview:_cardView];
