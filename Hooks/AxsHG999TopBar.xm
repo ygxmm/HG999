@@ -91,12 +91,15 @@ BOOL axs_hg999_setTopBarItemHidden(NSInteger type, BOOL hidden) {
 @property (nonatomic, weak) SSHGBookStoreCategoryTitleView *titleView;
 @property (nonatomic, strong) UICollectionViewFlowLayout *nativeLayout;
 @property (nonatomic, assign) AxsHG999TopBarPlan plan;
-@property (nonatomic, assign) CGFloat minimumWidth;
+@property (nonatomic, assign) AxsHG999TopBarMetrics metrics;
 @property (nonatomic, assign) CGPoint nativeOffset;
+@property (nonatomic, assign) CGFloat recommendationTrailing;
+@property (nonatomic, assign) CGFloat recommendationWidth;
 @property (nonatomic, assign) long long nativeIndex;
 @property (nonatomic, assign) CGSize committedBoundsSize;
 @property (nonatomic, strong) NSHashTable<UIView *> *maskedIndicators;
 - (CGRect)axs_hg999_frameAtIndex:(NSUInteger)index;
+- (CGPoint)axs_hg999_constrainedContentOffset:(CGPoint)offset;
 @end
 
 @implementation AxsHG999TopBarLayout
@@ -104,15 +107,23 @@ BOOL axs_hg999_setTopBarItemHidden(NSInteger type, BOOL hidden) {
 - (CGRect)axs_hg999_frameAtIndex:(NSUInteger)index {
     CGSize bounds = self.collectionView.bounds.size;
     double x = 0, width = 0;
-    if (!axs_hg999_topBarSlot(self.plan, index, bounds.width, self.minimumWidth, &x, &width)) return CGRectZero;
+    if (!axs_hg999_topBarSlot(self.plan, index, bounds.width, self.metrics, &x, &width)) return CGRectZero;
     return CGRectMake(x, 0, width, bounds.height);
 }
 
 - (CGSize)collectionViewContentSize {
     CGSize bounds = self.collectionView.bounds.size;
-    return CGSizeMake(MAX(bounds.width, self.minimumWidth * self.plan.visible), bounds.height);
+    double extent = axs_hg999_topBarContentWidth(self.plan, self.metrics, bounds.width);
+    return CGSizeMake(isfinite(extent) ? extent : bounds.width, bounds.height);
 }
 
+- (CGPoint)axs_hg999_constrainedContentOffset:(CGPoint)offset {
+    UICollectionView *collection = self.collectionView;
+    // Use the owned layout's content size, not a transient native contentSize.
+    CGSize content = [self collectionViewContentSize];
+    offset.x = axs_hg999_topBarOffset(offset.x, content.width, CGRectGetWidth(collection.bounds));
+    return offset;
+}
 - (BOOL)shouldInvalidateLayoutForBoundsChange:(CGRect)newBounds {
     return !CGSizeEqualToSize(newBounds.size, self.collectionView.bounds.size);
 }
@@ -153,6 +164,27 @@ static void axs_hg999_restoreTopBarIndicators(AxsHG999TopBarLayout *layout) {
     [layout.maskedIndicators removeAllObjects];
 }
 
+static AxsHG999TopBarLayout *axs_hg999_ownedTopBarCollection(UICollectionView *collection) {
+    UICollectionViewLayout *candidate = collection.collectionViewLayout;
+    if (![candidate isKindOfClass:AxsHG999TopBarLayout.class]) return nil;
+    AxsHG999TopBarLayout *layout = (AxsHG999TopBarLayout *)candidate;
+    SSHGBookStoreCategoryTitleView *title = layout.titleView;
+    if (!layout.plan.hidden || layout.collectionView != collection ||
+        title.collectionView != collection || collection.superview != title ||
+        collection.delegate != (id)title || collection.dataSource != (id)title ||
+        !UIEdgeInsetsEqualToEdgeInsets(collection.adjustedContentInset, UIEdgeInsetsZero)) return nil;
+    return layout;
+}
+
+static void axs_hg999_normalizeTopBarOffset(UICollectionView *collection) {
+    AxsHG999TopBarLayout *layout = axs_hg999_ownedTopBarCollection(collection);
+    if (!layout) return;
+    CGPoint actual = collection.contentOffset;
+    CGPoint expected = [layout axs_hg999_constrainedContentOffset:actual];
+    if (!CGPointEqualToPoint(actual, expected))
+        [collection setContentOffset:expected animated:NO];
+}
+
 static void axs_hg999_updateTopBarIndicators(SSHGBookStoreCategoryTitleView *title) {
     AxsHG999TopBarLayout *layout = axs_hg999_layoutForTopBar(title);
     if (!layout) return;
@@ -178,7 +210,7 @@ static void axs_hg999_observeTopBarPreferences(void) {
     });
 }
 
-static AxsHG999TopBarPlan axs_hg999_homeTopBarPlan(SSHGBookStoreCategoryTitleView *title, CGFloat *minimum) {
+static AxsHG999TopBarPlan axs_hg999_homeTopBarPlan(SSHGBookStoreCategoryTitleView *title, AxsHG999TopBarMetrics *metrics) {
     SSVideoSeriesFeedViewController *home = axs_hg999_homeForTopBar();
     UIView *host = home.headerView.tabContainer;
     FQRJXCategoryCollectionView *collection = title.collectionView;
@@ -195,12 +227,34 @@ static AxsHG999TopBarPlan axs_hg999_homeTopBarPlan(SSHGBookStoreCategoryTitleVie
         collection.numberOfSections != 1 || [collection numberOfItemsInSection:0] != (NSInteger)models.count) return {};
     AxsHG999TopBarPlan plan = axs_hg999_requestedTopBarPlan(types, models.count);
     if (!plan.hidden) return {};
+    // This version is anchored to the native recommendation at the trailing index.
+    // A different model topology is not guessed at or silently reordered.
+    if (types[plan.count - 1] != 16) return {};
+    AxsHG999TopBarLayout *owned = axs_hg999_layoutForTopBar(title);
+    CGFloat recommendationWidth = owned.recommendationWidth;
+    metrics->leading = [title getContentEdgeInsetLeft];
+    metrics->spacing = [title cellSpacing];
+    if (owned) {
+        metrics->trailing = owned.recommendationTrailing;
+    } else {
+        // Capture viewport coordinates BEFORE swapping away the native layout.
+        NSIndexPath *path = [NSIndexPath indexPathForItem:plan.count - 1 inSection:0];
+        UICollectionViewLayoutAttributes *attr = [collection.collectionViewLayout layoutAttributesForItemAtIndexPath:path];
+        CGRect frame = attr.frame;
+        double viewportRight = CGRectGetMaxX(frame) - collection.contentOffset.x;
+        if (!attr || attr.hidden || !isfinite(viewportRight) ||
+            viewportRight <= 0 || viewportRight > CGRectGetWidth(collection.bounds) ||
+            !isfinite(frame.size.width) || frame.size.width <= 0) return {};
+        metrics->trailing = CGRectGetWidth(collection.bounds) - viewportRight;
+        recommendationWidth = frame.size.width;
+    }
     for (NSUInteger i = 0; i < plan.count; ++i) {
-        if (axs_hg999_topBarHidden(plan, i)) continue;
         double labelWidth = [title getCellWidthAtIndex:i];
         if (!isfinite(labelWidth) || labelWidth <= 0) return {};
-        *minimum = MAX(*minimum, labelWidth);
+        metrics->widths[i] = labelWidth;
     }
+    metrics->widths[plan.count - 1] = recommendationWidth;
+    if (!isfinite(axs_hg999_topBarContentWidth(plan, *metrics, CGRectGetWidth(collection.bounds)))) return {};
     return plan;
 }
 
@@ -236,11 +290,12 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
     if (!native || ![native isMemberOfClass:UICollectionViewFlowLayout.class] ||
         native.scrollDirection != UICollectionViewScrollDirectionHorizontal ||
         !CGSizeEqualToSize(native.estimatedItemSize, CGSizeZero)) return;
-    CGFloat minimum = 0;
-    AxsHG999TopBarPlan next = axs_hg999_homeTopBarPlan(title, &minimum);
+    AxsHG999TopBarMetrics metrics = {};
+    AxsHG999TopBarPlan next = axs_hg999_homeTopBarPlan(title, &metrics);
     if (!owned && !next.hidden) return;
     if (owned && next.hidden && next.count == owned.plan.count && next.hidden == owned.plan.hidden &&
-        minimum == owned.minimumWidth && !axs_hg999_topBarCellsNeedCommit(owned)) {
+        axs_hg999_topBarMetricsEqual(metrics, owned.metrics, next.count) && !axs_hg999_topBarCellsNeedCommit(owned)) {
+        axs_hg999_normalizeTopBarOffset(collection);
         axs_hg999_updateTopBarIndicators(title);
         return;
     }
@@ -267,19 +322,22 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
                 layout.titleView = title;
                 layout.nativeLayout = native;
                 layout.nativeOffset = collection.contentOffset;
+                layout.recommendationTrailing = metrics.trailing;
+                layout.recommendationWidth = metrics.widths[next.count - 1];
                 layout.nativeIndex = title.selectedIndex;
                 layout.scrollDirection = UICollectionViewScrollDirectionHorizontal;
                 layout.maskedIndicators = [NSHashTable weakObjectsHashTable];
             }
             layout.plan = next;
-            layout.minimumWidth = minimum;
+            layout.metrics = metrics;
             if (!owned) [collection setCollectionViewLayout:layout animated:NO];
             // Refresh native cell state before committing the new visible-item geometry.
             // Invalidating a flow layout alone can leave old reused/hidden cells on screen.
             [title refreshState];
             [collection reloadData];
             [layout invalidateLayout];
-            collection.contentOffset = CGPointZero;
+            CGSize content = [layout collectionViewContentSize];
+            collection.contentOffset = CGPointMake(MAX(0, content.width - CGRectGetWidth(collection.bounds)), 0);
             [collection layoutIfNeeded];
             layout.committedBoundsSize = collection.bounds.size;
         }
@@ -319,4 +377,22 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
     return selected;
 }
 
+%end
+
+// Only the category collection currently bound to our owned home top bar is changed.
+// Native category auto-centering must not reuse offsets computed for five old slots.
+%hook FQRJXCategoryCollectionView
+- (void)setContentOffset:(CGPoint)offset {
+    AxsHG999TopBarLayout *layout = axs_hg999_ownedTopBarCollection(self);
+    %orig(layout ? [layout axs_hg999_constrainedContentOffset:offset] : offset);
+}
+- (void)setContentOffset:(CGPoint)offset animated:(BOOL)animated {
+    AxsHG999TopBarLayout *layout = axs_hg999_ownedTopBarCollection(self);
+    %orig(layout ? [layout axs_hg999_constrainedContentOffset:offset] : offset, animated);
+}
+- (void)layoutSubviews {
+    %orig;
+    // Covers UIKit's private/internal bounds updates as well as public setters.
+    axs_hg999_normalizeTopBarOffset(self);
+}
 %end

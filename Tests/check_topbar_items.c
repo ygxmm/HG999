@@ -3,25 +3,34 @@
 #include <stdio.h>
 #include "AxsHG999TopBarPolicy.h"
 
-static void check(int *types, double bounds, double minimum) {
+static AxsHG999TopBarMetrics metricsFor(int *types) {
+    AxsHG999TopBarMetrics metrics = {.spacing = 24, .leading = 16, .trailing = 16};
+    for (size_t i = 0; i < 5; ++i) metrics.widths[i] = types[i] == 39 ? 48 : 32;
+    return metrics;
+}
+
+static void check(int *types, double bounds) {
+    AxsHG999TopBarMetrics metrics = metricsFor(types);
     for (uint32_t mask = 0; mask <= 31; ++mask) {
         AxsHG999TopBarPlan plan = axs_hg999_topBarPlan(types, 5, mask);
         assert(plan.count == 5 && plan.visible > 0);
         double end = 0, found = 0;
+        double extent = axs_hg999_topBarContentWidth(plan, metrics, bounds);
         for (size_t i = 0; i < 5; ++i) {
             double x, width;
             const bool visible = mask == 31 ? types[i] == 16 : !(mask & (1u << i));
-            assert(axs_hg999_topBarSlot(plan, i, bounds, minimum, &x, &width));
-            assert(fabs(x - end) < 1e-9);
+            assert(axs_hg999_topBarSlot(plan, i, bounds, metrics, &x, &width));
             assert(visible == !axs_hg999_topBarHidden(plan, i));
             if (visible) {
-                assert(fabs(width - fmax(bounds / plan.visible, minimum)) < 1e-9);
+                assert(width == metrics.widths[i]); // native widths, never stretched
+                if (found) assert(fabs(x - end - metrics.spacing) < 1e-9);
+                else assert(x >= metrics.leading - 1e-9);
                 ++found;
                 end = x + width;
             } else assert(width == 0);
         }
         assert(found == plan.visible);
-        assert(fabs(end - fmax(bounds, minimum * found)) < 1e-9);
+        assert(fabs(end + metrics.trailing - extent) < 1e-9);
     }
 }
 
@@ -37,12 +46,46 @@ int main(void) {
     assert(axs_hg999_topBarPlan(alternate, 2, 3).hidden == 2);
     assert(axs_hg999_topBarPlan(native, 1, 1).hidden == 0);
     double x, width;
-    assert(!axs_hg999_topBarSlot(axs_hg999_topBarPlan(native, 5, 3), 5, 273, 48, &x, &width));
-    assert(!axs_hg999_topBarSlot(axs_hg999_topBarPlan(native, 5, 3), 0, NAN, 48, &x, &width));
+    AxsHG999TopBarMetrics metrics = metricsFor(native);
+    assert(!axs_hg999_topBarSlot(axs_hg999_topBarPlan(native, 5, 3), 5, 273, metrics, &x, &width));
+    assert(!axs_hg999_topBarSlot(axs_hg999_topBarPlan(native, 5, 3), 0, NAN, metrics, &x, &width));
     double testWidths[] = {180, 273, 373.25};
     for (size_t i = 0; i < sizeof(testWidths) / sizeof(testWidths[0]); ++i) {
-        check(native, testWidths[i], 48);
-        check(reordered, testWidths[i], 48);
+        check(native, testWidths[i]);
+        check(reordered, testWidths[i]);
     }
-    puts("PASS top bar: 192 combinations; hidden items retain native indices, remaining slots packed, at least one item visible");
+    // Reproduce the measured v58 state: content and viewport are both 273pt,
+    // but the old five-tab native selection left contentOffset.x == 31pt.
+    double offsets[] = {-31, 0, 31, 127, NAN, INFINITY};
+    for (unsigned mask = 1; mask < 32; ++mask) {
+        AxsHG999TopBarPlan plan = axs_hg999_topBarPlan(native, 5, mask);
+        for (size_t k = 0; k < sizeof(offsets) / sizeof(offsets[0]); ++k) {
+            double offset = axs_hg999_topBarOffset(offsets[k], 273, 273);
+            assert(offset == 0);
+            double previousEnd = NAN;
+            for (size_t i = 0; i < plan.count; ++i) {
+                if (axs_hg999_topBarHidden(plan, i)) continue;
+                assert(axs_hg999_topBarSlot(plan, i, 273, metrics, &x, &width));
+                assert(width == metrics.widths[i]);
+                if (isfinite(previousEnd)) assert(fabs(x - previousEnd - metrics.spacing) < 1e-9);
+                previousEnd = x + width - offset;
+            }
+            assert(fabs(previousEnd - (273 - metrics.trailing)) < 1e-9);
+        }
+    }
+    assert(axs_hg999_topBarOffset(31, 273, 273) == 0);
+    assert(axs_hg999_topBarOffset(31, 400, 273) == 31); // legitimate overflow can still scroll
+    assert(axs_hg999_topBarOffset(999, 400, 273) == 127);
+    assert(axs_hg999_topBarOffset(-31, 400, 273) == 0);
+    // The anchor is measured, not a hard-coded 16pt right inset. With a native
+    // recommendation right edge at 246.25, every hide/restore sequence preserves it.
+    metrics.trailing = 273 - 246.25;
+    uint32_t sequence[] = {1, 3, 7, 15, 7, 3, 1};
+    for (size_t k = 0; k < sizeof(sequence) / sizeof(sequence[0]); ++k) {
+        AxsHG999TopBarPlan p = axs_hg999_topBarPlan(native, 5, sequence[k]);
+        assert(axs_hg999_topBarSlot(p, 4, 273, metrics, &x, &width));
+        assert(fabs(x + width - 246.25) < 1e-9);
+        assert(width == 32);
+    }
+    puts("PASS top bar: 192 compact geometry combinations, native recommendation anchor, hide/restore and residual-offset regressions");
 }

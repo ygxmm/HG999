@@ -227,6 +227,9 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @property (nonatomic, readonly) FQRJXCategoryCollectionView *collectionView;
 @property (nonatomic, readonly) long long selectedIndex;
 - (double)getCellWidthAtIndex:(long long)index;
+- (double)getContentEdgeInsetLeft;
+- (double)getContentEdgeInsetRight;
+- (double)cellSpacing;
 - (void)refreshState;
 @end
 
