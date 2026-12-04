@@ -66,7 +66,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == 1) return 1;
+    if (section == 1) return 2;
     return section == 0 ? 5 : 0;
 }
 
@@ -90,12 +90,12 @@
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == 1 && indexPath.row == 0) {
-        static NSString * const entryID = @"AxsHG999.tabBarHiddenEntry";
+    if (indexPath.section == 1 && (indexPath.row == 0 || indexPath.row == 1)) {
+        static NSString * const entryID = @"AxsHG999.barHiddenEntry";
         UITableViewCell *entry = [tableView dequeueReusableCellWithIdentifier:entryID];
         if (!entry) entry = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
                                                   reuseIdentifier:entryID];
-        entry.textLabel.text = @"底栏隐藏";
+        entry.textLabel.text = indexPath.row == 0 ? @"底栏隐藏" : @"顶栏隐藏";
         entry.textLabel.textColor = UIColor.labelColor;
         entry.backgroundColor = UIColor.clearColor;
         entry.contentView.backgroundColor = UIColor.clearColor;
@@ -103,6 +103,9 @@
         entry.backgroundView.backgroundColor = axs_hg999_settingsCardColor();
         entry.backgroundView.layer.cornerRadius = 9.0;
         entry.backgroundView.layer.masksToBounds = YES;
+        entry.backgroundView.layer.maskedCorners = indexPath.row == 0
+            ? kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner
+            : kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
         entry.accessoryView = nil;
         entry.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return entry;
@@ -175,10 +178,11 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section != 1 || indexPath.row != 0 ||
+    if (indexPath.section != 1 || (indexPath.row != 0 && indexPath.row != 1) ||
         self.navigationController.topViewController != self) return;
-    AxsHG999TabBarSettingsViewController *page = [[AxsHG999TabBarSettingsViewController alloc]
-        initWithStyle:UITableViewStyleInsetGrouped];
+    AxsHG999TabBarSettingsViewController *page = indexPath.row == 0
+        ? [[AxsHG999TabBarSettingsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped]
+        : [[AxsHG999TopBarSettingsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     [self.navigationController pushViewController:page animated:YES];
 }
 

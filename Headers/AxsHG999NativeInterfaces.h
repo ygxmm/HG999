@@ -215,8 +215,51 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 - (UIViewController *)currentSelectedListViewController;
 @end
 
+@interface SSBookStoreTabModel : NSObject
+@property (nonatomic, readonly) int tabType;
+@property (nonatomic, readonly, copy) NSString *title;
+@end
+
+@interface FQRJXCategoryCollectionView : UICollectionView
+@end
+
+@interface FQRJXCategoryBaseView : UIView
+@property (nonatomic, readonly) FQRJXCategoryCollectionView *collectionView;
+@property (nonatomic, readonly) long long selectedIndex;
+- (double)getCellWidthAtIndex:(long long)index;
+- (void)refreshState;
+@end
+
+@interface FQRJXCategoryIndicatorView : FQRJXCategoryBaseView
+@property (nonatomic, readonly, copy) NSArray<UIView *> *indicators;
+@end
+
+@interface FQRJXCategoryTitleCellModel : NSObject
+@property (nonatomic, strong) id item;
+@end
+
+@interface FQRJXCategoryTitleView : FQRJXCategoryIndicatorView
+@property (nonatomic, readonly, copy) NSArray *items;
+@end
+
+@interface SSHGBookStoreCategoryTitleView : FQRJXCategoryTitleView
+@property (nonatomic, readonly, copy) NSArray *cellModels;
+- (double)preferredCellWidthAtIndex:(long long)index;(long long)index;
+- (CGRect)adjustCellFrameForExpandableRightIcon:(CGRect)frame atIndex:(long long)index;
+- (CGRect)getTargetCellFrame:(long long)index;
+- (CGRect)getTargetSelectedCellFrame:(long long)index selectedType:(unsigned long long)type;
+- (void)refreshState;
+@end
+
+@interface SSVideoSeriesFeedHeaderView : UIView
+@property (nonatomic, readonly) UIView *tabContainer;
+@end
+
 @interface SSVideoSeriesFeedViewController : FQReaderSaaSBaseViewController
 @property (nonatomic, strong) FQRJXCategoryListContainerView *containerView;
+@property (nonatomic, readonly) SSVideoSeriesFeedHeaderView *headerView;
+@property (nonatomic, readonly) SSHGBookStoreCategoryTitleView *simpleTabView;
+@property (nonatomic, readonly, copy) NSArray<SSBookStoreTabModel *> *tabModels;
 @end
 
 @protocol FQVShortVideoListViewControllerProtocol;

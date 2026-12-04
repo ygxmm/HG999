@@ -8,13 +8,26 @@
 
 @interface AxsHG999TabBarSettingsViewController ()
 @property (nonatomic, copy) NSArray<NSDictionary *> *axs_hg999_options;
+- (NSString *)axs_hg999_barSettingsTitle;
+- (NSArray<NSDictionary *> *)axs_hg999_barOptions;
+- (BOOL)axs_hg999_barItemHidden:(NSInteger)type;
+- (BOOL)axs_hg999_canChangeBarItem:(NSInteger)type;
+- (BOOL)axs_hg999_writeBarItem:(NSInteger)type hidden:(BOOL)hidden;
 @end
 
 @implementation AxsHG999TabBarSettingsViewController
 
+- (NSString *)axs_hg999_barSettingsTitle { return @"底栏隐藏"; }
+- (NSArray<NSDictionary *> *)axs_hg999_barOptions { return axs_hg999_tabBarItemOptions(); }
+- (BOOL)axs_hg999_barItemHidden:(NSInteger)type { return axs_hg999_isTabBarItemHidden(type); }
+- (BOOL)axs_hg999_canChangeBarItem:(NSInteger)type { return YES; }
+- (BOOL)axs_hg999_writeBarItem:(NSInteger)type hidden:(BOOL)hidden {
+    return axs_hg999_setTabBarItemHidden(type, hidden);
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.navigationItem.title = @"底栏隐藏";
+    self.navigationItem.title = [self axs_hg999_barSettingsTitle];
     self.tableView.backgroundColor = UIColor.systemGroupedBackgroundColor;
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.rowHeight = 48.0;
@@ -26,7 +39,7 @@
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     // 导航显示和返回直接继承 HG999 设置页，不另写一套恢复逻辑。
-    self.axs_hg999_options = axs_hg999_tabBarItemOptions();
+    self.axs_hg999_options = [self axs_hg999_barOptions];
     [self.tableView reloadData];
 }
 
@@ -40,17 +53,23 @@
     NSNumber *type = sender.axs_hg999_itemType;
     // 列表顺序或标题在原生重建后可能变化，只用同一个真实 type 继续设置。
     BOOL currentTypeExists = NO;
-    for (NSDictionary *option in axs_hg999_tabBarItemOptions()) {
+    NSArray<NSDictionary *> *options = [self axs_hg999_barOptions];
+    for (NSDictionary *option in options) {
         if ([option[@"type"] isEqual:type]) { currentTypeExists = YES; break; }
     }
     if (!type || !currentTypeExists ||
-        !axs_hg999_setTabBarItemHidden(type.integerValue, sender.isOn)) {
-        [sender setOn:type ? axs_hg999_isTabBarItemHidden(type.integerValue) : NO
+        ![self axs_hg999_writeBarItem:type.integerValue hidden:sender.isOn]) {
+        [sender setOn:type ? [self axs_hg999_barItemHidden:type.integerValue] : NO
               animated:YES];
         if (!currentTypeExists) {
-            self.axs_hg999_options = axs_hg999_tabBarItemOptions();
+            self.axs_hg999_options = options;
             [self.tableView reloadData];
         }
+    }
+    for (UITableViewCell *cell in self.tableView.visibleCells) {
+        if (![cell.accessoryView isKindOfClass:AxsHG999TabItemSwitch.class]) continue;
+        AxsHG999TabItemSwitch *toggle = (AxsHG999TabItemSwitch *)cell.accessoryView;
+        toggle.enabled = [self axs_hg999_canChangeBarItem:toggle.axs_hg999_itemType.integerValue];
     }
 }
 
@@ -93,7 +112,8 @@
     toggle.accessibilityLabel = cell.textLabel.text;
     toggle.onTintColor = [UIColor colorWithRed:(233.0 / 255.0) green:(126.0 / 255.0)
                                         blue:(49.0 / 255.0) alpha:1.0];
-    [toggle setOn:axs_hg999_isTabBarItemHidden(type.integerValue) animated:NO];
+    [toggle setOn:[self axs_hg999_barItemHidden:type.integerValue] animated:NO];
+    toggle.enabled = [self axs_hg999_canChangeBarItem:type.integerValue];
     return cell;
 }
 
@@ -107,5 +127,18 @@
         return @"暂未取得原生底栏项目，返回后重新打开此页。";
     return @"开关打开即隐藏该项，其余项目自动均分居中；关闭即恢复。仅隐藏入口，不切换当前页面、不改变底栏高度，与底栏背景透明独立。全部隐藏后可在此页重新打开。";
 }
+
+@end
+
+@implementation AxsHG999TopBarSettingsViewController
+
+- (NSString *)axs_hg999_barSettingsTitle { return @"顶栏隐藏"; }
+- (NSArray<NSDictionary *> *)axs_hg999_barOptions { return axs_hg999_topBarItemOptions(); }
+- (BOOL)axs_hg999_barItemHidden:(NSInteger)type { return axs_hg999_isTopBarItemHidden(type); }
+- (BOOL)axs_hg999_canChangeBarItem:(NSInteger)type { return axs_hg999_canChangeTopBarItem(type); }
+- (BOOL)axs_hg999_writeBarItem:(NSInteger)type hidden:(BOOL)hidden {
+    return axs_hg999_setTopBarItemHidden(type, hidden);
+}
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section { return nil; }
 
 @end

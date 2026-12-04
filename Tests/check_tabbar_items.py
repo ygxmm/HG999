@@ -20,17 +20,25 @@ private = read('Headers/AxsHG999Private.h')
 allhooks = '\n'.join(path.read_text() for path in sorted((root / 'Hooks').rglob('*.xm'))
     if path.is_file())
 checks = {
-    '独立页面入口保留原五项开关': 'if (section == 1) return 1' in page and
+    '独立页面入口保留原五项开关': 'if (section == 1) return 2' in page and
         '底栏隐藏' in page and 'UITableViewCellAccessoryDisclosureIndicator' in page and
         'AxsHG999TabBarSettingsViewController alloc' in page and 'section == 0 ? 5 : 0' in page,
     '子页沿用内缩卡片和动态颜色': all(s in child for s in ['axs_hg999_settingsCardColor()',
         'UIColor.systemGroupedBackgroundColor', 'UIColor.labelColor', 'toggle.onTintColor']),
     '子页继承原导航与全屏设置页身份':
         'AxsHG999TabBarSettingsViewController : AxsHG999SettingsViewController' in private and
+        'AxsHG999TopBarSettingsViewController : AxsHG999TabBarSettingsViewController' in private and
         'heightForFooterInSection:' in child and 'UITableViewAutomaticDimension' in child,
-    '开关绑定原生type而非row或标题': 'sender.axs_hg999_itemType' in child and
-        'setTabBarItemHidden(type.integerValue, sender.isOn)' in child and 'toggle.tag' not in child,
-    '写入失败重新读真实值': 'setOn:type ? axs_hg999_isTabBarItemHidden(type.integerValue)' in child,
+    '顶栏和底栏共用卡片组件但数据互相独立': all(s in child for s in
+        ['axs_hg999_tabBarItemOptions()', 'axs_hg999_topBarItemOptions()',
+         'axs_hg999_setTopBarItemHidden(type, hidden)']) and
+        '顶栏隐藏' in child,
+    '每个顶栏栏目绑定原生 type，禁止全部关闭': all(s in child for s in
+        ['axs_hg999_writeBarItem:type.integerValue hidden:sender.isOn',
+         'axs_hg999_canChangeBarItem:type.integerValue']) and
+        'toggle.tag' not in child,
+    '写入失败回读各自栏位真实值': 'setOn:type ? [self axs_hg999_barItemHidden:type.integerValue]' in child and
+        'axs_hg999_barItemHidden:' in child,
     '真实模型与按钮按指针关联': all(s in items for s in ['item.tabBarButton != button',
         'indexOfObjectIdenticalTo:', 'item.type == match.type', 'if (match) return nil']),
     '默认显示且配置键不使用显示文案': 'tab_bar_item_hidden_%ld' in settings and
@@ -61,8 +69,11 @@ checks = {
         'button.superview == content' in items and
         '!axs_hg999_horizontalChain(content, state.buttons).count' in items and
         '[NSLayoutConstraint activateConstraints:state.native]' in items,
-    '新模块公共链接集中声明': all(s in private for s in
-        ['axs_hg999_applyTabBarItems', 'axs_hg999_prepareTabBarItemsForRebuild', 'axs_hg999_isTabBarItemHidden']),
+    '顶栏工作只访问首页原生栏目模型': all(s in read('Hooks/AxsHG999TopBar.xm') for s in
+        ['SSVideoSeriesFeedViewController', 'SSHGBookStoreCategoryTitleView', 'SSBookStoreTabModel', 'cellModels']),
+    '只用原生布局宽度出口并保留栏目索引': 'preferredCellWidthAtIndex:' in read('Hooks/AxsHG999TopBar.xm') and
+        'tabModels' in read('Hooks/AxsHG999TopBar.xm') and
+        'selectedViewController' not in read('Hooks/AxsHG999TopBar.xm'),
 }
 for name, passed in checks.items():
     print(('PASS' if passed else 'FAIL'), name)

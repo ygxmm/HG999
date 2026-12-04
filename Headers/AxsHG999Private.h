@@ -43,6 +43,9 @@ UIColor *axs_hg999_settingsCardColor(void);
 @interface AxsHG999TabBarSettingsViewController : AxsHG999SettingsViewController
 @end
 
+@interface AxsHG999TopBarSettingsViewController : AxsHG999TabBarSettingsViewController
+@end
+
 #if defined(__cplusplus)
 extern "C" {
 #endif
@@ -58,6 +61,10 @@ BOOL axs_hg999_setTabBarItemHidden(NSInteger itemType, BOOL hidden);
 NSArray<NSDictionary *> *axs_hg999_tabBarItemOptions(void);
 void axs_hg999_prepareTabBarItemsForRebuild(SSTabBar *tabBar);
 void axs_hg999_applyTabBarItems(SSTabBar *tabBar);
+NSArray<NSDictionary *> *axs_hg999_topBarItemOptions(void);
+BOOL axs_hg999_isTopBarItemHidden(NSInteger itemType);
+BOOL axs_hg999_canChangeTopBarItem(NSInteger itemType);
+BOOL axs_hg999_setTopBarItemHidden(NSInteger itemType, BOOL hidden);
 BOOL axs_hg999_isShortVideoAdFilterEnabled(void);
 BOOL axs_hg999_setShortVideoAdFilterEnabled(BOOL enabled);
 void axs_hg999_refreshShortVideoAdFilter(void);
