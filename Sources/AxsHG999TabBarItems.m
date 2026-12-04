@@ -102,6 +102,43 @@ NSArray<NSDictionary *> *axs_hg999_tabBarItemOptions(void) {
     return options;
 }
 
+static BOOL axs_hg999_restoreTabItemGeometryIfOwned(
+    SSTabBar *bar, AxsHG999TabItemSnapshot *saved) {
+    UIControl *button = saved.button;
+    if (!button ||
+        (saved.hadModel && (!saved.item || saved.item.type != saved.itemType ||
+         saved.item.tabBarButton != button)) ||
+        axs_hg999_modelForTabButton(bar, button) != saved.item) return NO;
+    BOOL contentGeometryChanged = NO;
+    if (button.superview == saved.parent && saved.parent) {
+        if (CGRectEqualToRect(button.bounds, saved.appliedBounds) &&
+            !CGRectEqualToRect(button.bounds, saved.nativeBounds)) {
+            button.bounds = saved.nativeBounds;
+            contentGeometryChanged = YES;
+        }
+        if (CGPointEqualToPoint(button.center, saved.appliedCenter) &&
+            !CGPointEqualToPoint(button.center, saved.nativeCenter)) {
+            button.center = saved.nativeCenter;
+            contentGeometryChanged = YES;
+        }
+    }
+    if (contentGeometryChanged)
+        axs_hg999_relayoutNativeTabButtonContents(button);
+    return YES;
+}
+
+// 原生布局开始前只归还几何，不揭开插件隐藏项，也保留快照供布局结束时判定原生状态。
+void axs_hg999_restoreTabBarItemGeometry(SSTabBar *bar) {
+    if (!NSThread.isMainThread) return;
+    NSArray<AxsHG999TabItemSnapshot *> *snapshots =
+        objc_getAssociatedObject(bar, &axs_hg999_tabItemSnapshotsKey);
+    if (!snapshots.count) return;
+    [UIView performWithoutAnimation:^{
+        for (AxsHG999TabItemSnapshot *saved in snapshots)
+            axs_hg999_restoreTabItemGeometryIfOwned(bar, saved);
+    }];
+}
+
 void axs_hg999_restoreTabBarItems(SSTabBar *bar) {
     NSArray<AxsHG999TabItemSnapshot *> *snapshots =
         objc_getAssociatedObject(bar, &axs_hg999_tabItemSnapshotsKey);
@@ -111,28 +148,9 @@ void axs_hg999_restoreTabBarItems(SSTabBar *bar) {
     [UIView performWithoutAnimation:^{
         for (AxsHG999TabItemSnapshot *saved in snapshots) {
             UIControl *button = saved.button;
-            if (!button) continue;
-            // 绑定在原生重建前撤销；有新 item 时绝不把旧几何写给它。
-            if ((saved.hadModel && (!saved.item || saved.item.type != saved.itemType ||
-                 saved.item.tabBarButton != button)) ||
-                axs_hg999_modelForTabButton(bar, button) != saved.item) continue;
-            BOOL contentGeometryChanged = NO;
-            if (button.superview == saved.parent && saved.parent) {
-                if (CGRectEqualToRect(button.bounds, saved.appliedBounds) &&
-                    !CGRectEqualToRect(button.bounds, saved.nativeBounds)) {
-                    button.bounds = saved.nativeBounds;
-                    contentGeometryChanged = YES;
-                }
-                if (CGPointEqualToPoint(button.center, saved.appliedCenter) &&
-                    !CGPointEqualToPoint(button.center, saved.nativeCenter)) {
-                    button.center = saved.nativeCenter;
-                    contentGeometryChanged = YES;
-                }
-            }
-            // 同一模型临时换父层也撤回 hidden，旧父层坐标则不跨层恢复。
+            if (!axs_hg999_restoreTabItemGeometryIfOwned(bar, saved)) continue;
+            // 同一模型临时换父层也撤回 hidden，旧父层坐标则不跨层恢复.
             if (button.hidden == saved.appliedHidden) button.hidden = saved.nativeHidden;
-            if (contentGeometryChanged)
-                axs_hg999_relayoutNativeTabButtonContents(button);
         }
     }];
 }

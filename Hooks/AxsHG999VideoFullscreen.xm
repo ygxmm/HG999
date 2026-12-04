@@ -27,36 +27,12 @@ static NSMutableDictionary *axs_hg999_tabBarState(SSTabBar *tabBar) {
     if (!state) {
         state = [@{@"snapshots": [NSMutableArray array],
                    @"updateDepth": @0,
-                   @"itemsApplyScheduled": @NO,
                    @"writingClear": @NO,
                    @"writingNative": @NO} mutableCopy];
         objc_setAssociatedObject(tabBar, &axs_hg999_tabBarStateKey, state,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return state;
-}
-
-// 把按钮几何提交移出 SSTabBar 原生布局栈，避免 contentView 稍后布局覆盖它。
-static void axs_hg999_scheduleTabBarItems(SSTabBar *tabBar) {
-    if (!axs_hg999_isRootTabBar(tabBar)) return;
-    NSMutableDictionary *state = axs_hg999_tabBarState(tabBar);
-    if ([state[@"itemsApplyScheduled"] boolValue]) return;
-    state[@"itemsApplyScheduled"] = @YES;
-    __weak SSTabBar *weakTabBar = tabBar;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        SSTabBar *currentBar = weakTabBar;
-        if (!currentBar) return;
-        NSMutableDictionary *currentState =
-            objc_getAssociatedObject(currentBar, &axs_hg999_tabBarStateKey);
-        if (!currentState) return;
-        currentState[@"itemsApplyScheduled"] = @NO;
-        if (!axs_hg999_isRootTabBar(currentBar)) return;
-        if ([currentState[@"updateDepth"] integerValue] > 0) {
-            axs_hg999_scheduleTabBarItems(currentBar);
-            return;
-        }
-        axs_hg999_applyTabBarItems(currentBar);
-    });
 }
 
 // 精确使用同版已声明的 typed getter；只处理仍由红果持有的直接背景视图。
@@ -188,7 +164,8 @@ static void axs_hg999_beginNativeTabBarUpdate(SSTabBar *tabBar) {
     }
     NSMutableDictionary *state = axs_hg999_tabBarState(tabBar);
     if ([state[@"updateDepth"] integerValue] == 0) {
-        axs_hg999_restoreTabBarItems(tabBar);
+        // 原生布局前恢复按钮几何但保留 hidden，避免布局事务期间短暂露出被隐藏项。
+        axs_hg999_restoreTabBarItemGeometry(tabBar);
     }
     axs_hg999_restoreRootTabBarBackgroundViews(tabBar);
     if (!state[@"nativeBackgroundColor"]) {
@@ -220,8 +197,8 @@ static void axs_hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
         axs_hg999_restoreRootTabBarBackgroundViews(tabBar);
         axs_hg999_writeNativeBackgroundColor(tabBar);
     }
-    // 沿用已有 apply/layout/settle 事务，在原生及子视图布局结束后统一提交。
-    axs_hg999_scheduleTabBarItems(tabBar);
+    // 原生几何和内部布局已同步恢复后，在同一主线程事务内直接完成显隐与均分，避免下一帧闪出隐藏项。
+    axs_hg999_applyTabBarItems(tabBar);
 }
 
 %hook SSTabBar

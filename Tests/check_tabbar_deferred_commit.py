@@ -16,43 +16,33 @@ def body(signature):
     return ''
 
 end_update = body('static void axs_hg999_endNativeTabBarUpdate')
-schedule = body('static void axs_hg999_scheduleTabBarItems')
+begin_update = body('static void axs_hg999_beginNativeTabBarUpdate')
 checks = {
-    '原生更新结束后不在父栏布局栈内提交按钮几何':
-        'axs_hg999_scheduleTabBarItems(tabBar);' in end_update and
-        'axs_hg999_applyTabBarItems(tabBar);' not in end_update,
-    '延后提交合并重复布局且不强持有旧底栏':
-        bool(schedule) and 'itemsApplyScheduled' in schedule and
-        '__weak SSTabBar *weakTabBar' in schedule and
-        schedule.count('dispatch_async(dispatch_get_main_queue()') >= 1,
-    '提交时重新校验当前根栏和更新深度后应用':
-        bool(schedule) and schedule.find('axs_hg999_isRootTabBar(currentBar)') >= 0 and
-        schedule.find('axs_hg999_applyTabBarItems(currentBar)') >
-            schedule.find('axs_hg999_isRootTabBar(currentBar)') and
-        'updateDepth' in schedule,
+    '原生更新前只恢复按钮几何，保持隐藏位不闪现':
+        'axs_hg999_restoreTabBarItemGeometry(tabBar);' in begin_update and
+        'axs_hg999_restoreTabBarItems(tabBar);' not in begin_update,
+    '原生更新返回后在同一主线程事务提交显隐和均分':
+        'axs_hg999_applyTabBarItems(tabBar);' in end_update and
+        'axs_hg999_scheduleTabBarItems' not in end_update and
+        'dispatch_async' not in end_update,
 }
 
-# Reproduce the ordering hazard: an immediate parent-layout write is overwritten
-# by a later native content-view layout; the coalesced final commit wins.
-def compact(width, native_centers, hidden):
+# Model the accepted layout transaction: native geometry is current at %orig return;
+# one synchronous final commit re-slots visible controls and recalculates contents.
+def compact(width, hidden):
     visible = [i for i, value in enumerate(hidden) if not value]
-    result = list(native_centers)
-    for slot, index in enumerate(visible):
-        result[index] = width * (slot + 0.5) / len(visible)
-    return result
+    return [width * (slot + 0.5) / len(visible) for slot, _ in enumerate(visible)]
 
-width = 400.0
-native = [50.0, 150.0, 250.0, 350.0]
-hidden = [False, True, False, False]
-target = compact(width, native, hidden)
-after_late_native_layout = [50.0, 150.0, 250.0, 350.0]
-immediate_then_child_layout = after_late_native_layout
-late_commit = compact(width, after_late_native_layout, hidden)
-checks['事件序列：子视图晚布局覆盖旧提交，最终延迟提交恢复等分居中'] = (
-    immediate_then_child_layout != target and late_commit == target and
-    abs(late_commit[0] - 66.6666666667) < 1e-6 and
-    abs(late_commit[2] - 200.0) < 1e-9 and
-    abs(late_commit[3] - 333.3333333333) < 1e-6)
+width = 393.0
+three = compact(width, [False, True, False, False])
+two = compact(width, [False, True, True, False])
+checks['事件序列：单次隐藏后3项等距对称，双次隐藏后2项等距对称'] = (
+    all(abs(a-b)<1e-9 for a,b in zip(three,[65.5,196.5,327.5])) and
+    all(abs(a-b)<1e-9 for a,b in zip(two,[98.25,294.75])))
+checks['可见项只在原生布局返回后一次提交内部重排'] = (
+    'axs_hg999_applyTabBarItems(tabBar);' in end_update and
+    'axs_hg999_relayoutNativeTabButtonContents(saved.button);' in
+        (root/'Sources/AxsHG999TabBarItems.m').read_text(encoding='utf-8'))
 
 for name, passed in checks.items(): print(('PASS' if passed else 'FAIL'), name)
 if not all(checks.values()): raise SystemExit(1)
