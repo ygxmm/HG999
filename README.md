@@ -5,7 +5,7 @@
 - **目标应用：** `com.phoenix.video`。用户提供的新 Debug class-dump 已存于 `Research/Headers/tz-红果短剧-Debug-all-classes-1796084075.zip`；动态验证设备上 Eggplant 版本为 7.4.7.32。涉及 TabBar 的运行时 selector 按该版本确认；新广告插页字段按新版头文件和本次运行时对象共同核对。
 - **软件包标识：** `com.axs.hg999`。
 - **代码命名空间：** `AxsHG999`。
-- **设置入口：** 红果原生设置第一组首行的普通可滚动项，不新增分组或固定表头。HG999 子页有五个独立开关，并提供「底栏隐藏」入口打开逐项设置新页面：
+- **设置入口：** 红果原生设置第一组首行的普通可滚动项。HG999 子页提供六个独立开关和「底栏隐藏」「顶栏隐藏」入口。
 
 | 开关 | 范围 |
 |---|---|
@@ -13,6 +13,8 @@
 | 底栏背景透明 | 只处理红果根 TabBar 的背景，不把无底栏的分集页当作首页处理。 |
 | 过滤短视频广告 | 默认关闭。只处理已识别的 BDAD 广告插页，不根据标题、素材方向或数值 `adType` 过滤。 |
 | 过滤直播 | 默认关闭。处理有明确房间或在播模型的展示入口；保留回放、预约、普通视频和未知项。部分列表在下次原生刷新或重建时体现开关变化。 |
+| 启动静音 | 默认关闭。开启后在下次冷启动时先静音。 |
+| 屏蔽上灵动岛 | 默认关闭。开启时屏蔽红果实时活动和系统播放卡片，覆盖灵动岛、锁屏和控制中心。关闭后按红果原生播放和活动条件显示。 |
 
 - **设置外观：** HG999 入口和子页跟随红果原生浅色、深色外观，不单独保存主题。
 - **注入范围：** `AxsHG999.plist` 仅匹配 `com.phoenix.video`。设置列表由单一 `%hook SSSettingViewController` 扩展；视频底栏外观通过独立 Hook 模块处理。
@@ -23,13 +25,14 @@
 - `Headers/AxsHG999Private.h`：插件自身类、配置和模块入口；导入集中原生声明，不另行声明红果类。
 - `Hooks/AxsHG999Main.xm`：初始化配置模块。
 - `Hooks/AxsHG999SettingsEntry.xm`：只把入口插到第一组首行，并且按原生分组身份、section 和 row 正常参与排序与滚动；不增加 section、不作为 tableHeader。
-- `Hooks/AxsHG999SettingsPage.xm`：紧凑的五个标准 `UISwitch` 和独立「底栏隐藏」跳转行；保存失败则回退开关，不复用红果私有设置 cell。
+- `Hooks/AxsHG999SettingsPage.xm`：六个标准 `UISwitch` 和「底栏隐藏」「顶栏隐藏」入口。保存失败时回退开关。
+- `Hooks/AxsHG999DynamicIsland.xm`：在红果进程屏蔽 Now Playing 信息和原生活动请求。开启时清理红果已显示的卡片，关闭后由当前播放源和原生活动流程恢复发布。
 - `Hooks/AxsHG999VideoFullscreen.xm`：按根 `customTabBar` 实例处理透明背景。根标签完成原生外观更新后，通知直播预览重新核对位置。
 - `Hooks/AxsHG999DistributionBackground.xm`：仅对 `SSShortVideoBottomDistributionView` 及其自有背景做可逆处理，不限定页面、素材方向或当前模型。文字、箭头、进度和交互保持原状。
 - `Hooks/AxsHG999LiveFilter.xm`：竖滑插页/混合流、双列推荐、明确的商城直播区块、独立直播列表、我的和演员搜索。沿用原生展示入口，不生成零项直播分页或强退已进入的直播间。
 - `Hooks/AxsHG999LivePreviewLayout.xm`：只处理能确认归属的直播预览互动容器。与同窗可见底栏重叠时保留原生底边距上移；不移动直播画面。未知样式或没有底栏时不应用。
 - `Hooks/AxsHG999FullscreenLayout.xm`：按 CategoryListContainer 当前选中的首页内层列表定位；只依据素材模型宽高扩展竖屏 section/cell/player，横屏与尺寸未知保持原生比例；首页短视频 list 的 `viewDidAppear:` 在回切时刷新活动列表和可见 renderer。另在 `FQVShortVideoListPageSectionController.numberOfItems` 单一入口识别显式 BDAD 插页模型；过滤开关适用于所有 `FQVShortVideoListViewController` 列表，通过 section 返回 0 项而不删除或重排 ViewModel 数据。
-- `Sources/AxsHG999FullscreenSetting.m`：五个开关和每个底栏项目的隐藏设置独立保存。旧合并键仅供全屏、底栏透明兼容回退；隐藏键按原生 `SSTabBarButtonItem.type` 区分，缺省显示，不按标题或位置猜类型。
+- `Sources/AxsHG999FullscreenSetting.m`：独立保存功能开关和底栏项目隐藏设置。全屏、透明沿用兼容逻辑，底栏隐藏键按原生 `SSTabBarButtonItem.type` 区分。
 - `Sources/AxsHG999TabBarSettings.m`：「底栏隐藏」子页，按当前原生项目列出独立开关，标题只用于显示；通常对应首页、剧场、商城、我的，原生增减/重排后仍按 type 保存。
 - `Sources/AxsHG999TabBarItems.m`：只调整根栏登记按钮的显隐及横向槽位，剩余项目均分居中。保留纵向位置、原生缩放、点击 block、模型数组及选页关系；隐藏当前项不切页、全隐藏不改变栏高，关闭时条件恢复本模块改动。接入现有唯一底栏事务，重建前撤回旧状态，不叠第二个布局 Hook。
 - `Headers/AxsHG999TabBarItemPolicy.h`：生产使用的纯 C 显隐/居中策略，由 `Tests/check_tabbar_items.py` 编译并穷举验证。

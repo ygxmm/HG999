@@ -91,6 +91,9 @@ jobs:
       - name: Verify independent fullscreen and transparency settings
         run: python3 Tests/check_independent_video_settings.py
 
+      - name: Verify Dynamic Island publication and settings contract
+        run: python3 Tests/check_dynamic_island.py
+
       - name: Verify native settings order contract
         run: python3 Tests/check_settings_order.py
 

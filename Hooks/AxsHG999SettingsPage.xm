@@ -1,5 +1,8 @@
 #import "AxsHG999Private.h"
 
+static const NSInteger AxsHG999DynamicIslandOptionRow = 5;
+static const NSInteger AxsHG999BooleanOptionCount = AxsHG999DynamicIslandOptionRow + 1;
+
 @interface AxsHG999SettingsViewController ()
 @property (nonatomic, assign) BOOL axs_hg999_savedNavigationBarHidden;
 @property (nonatomic, assign) BOOL axs_hg999_capturedNavigationBarState;
@@ -67,7 +70,7 @@
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 1) return 2;
-    return section == 0 ? 5 : 0;
+    return section == 0 ? AxsHG999BooleanOptionCount : 0;
 }
 
 - (void)settingSwitchChanged:(UISwitch *)sender {
@@ -82,6 +85,8 @@
         saved = axs_hg999_setLiveFilterEnabled(sender.isOn);
     } else if (sender.tag == 4) {
         saved = axs_hg999_setStartupMuteEnabled(sender.isOn);
+    } else if (sender.tag == AxsHG999DynamicIslandOptionRow) {
+        saved = axs_hg999_setDynamicIslandBlocked(sender.isOn);
     }
     if (!saved) {
         [sender setOn:!sender.isOn animated:YES];
@@ -110,7 +115,7 @@
         entry.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return entry;
     }
-    if (indexPath.section != 0 || indexPath.row < 0 || indexPath.row > 4) {
+    if (indexPath.section != 0 || indexPath.row < 0 || indexPath.row >= AxsHG999BooleanOptionCount) {
         return [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
                                       reuseIdentifier:nil];
     }
@@ -135,7 +140,7 @@
     cardBackground.layer.masksToBounds = YES;
     if (indexPath.row == 0) {
         cardBackground.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
-    } else if (indexPath.row == 4) {
+    } else if (indexPath.row == AxsHG999BooleanOptionCount - 1) {
         cardBackground.layer.maskedCorners = kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     } else {
         cardBackground.layer.maskedCorners = 0;
@@ -169,6 +174,9 @@
     } else if (indexPath.row == 3) {
         cell.textLabel.text = @"过滤直播";
         [toggle setOn:axs_hg999_isLiveFilterEnabled() animated:NO];
+    } else if (indexPath.row == AxsHG999DynamicIslandOptionRow) {
+        cell.textLabel.text = @"屏蔽上灵动岛";
+        [toggle setOn:axs_hg999_isDynamicIslandBlocked() animated:NO];
     } else {
         cell.textLabel.text = @"启动静音";
         [toggle setOn:axs_hg999_isStartupMuteEnabled() animated:NO];
@@ -187,11 +195,13 @@
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
-    return section == 0 ? 36.0 : 0.01;
+    return section == 0 ? UITableViewAutomaticDimension : 0.01;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return section == 0 ? @"启动静音仅在开启后下次冷启动生效；当前运行不变。" : nil;
+    return section == 0
+        ? @"启动静音仅在开启后下次冷启动生效。当前运行不变。\n屏蔽上灵动岛也会隐藏红果的锁屏和控制中心播放卡片。"
+        : nil;
 }
 
 @end

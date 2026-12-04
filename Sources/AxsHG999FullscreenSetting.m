@@ -110,6 +110,18 @@ BOOL axs_hg999_setStartupMuteEnabled(BOOL enabled) {
     return axs_hg999_writeBooleanPreference(axs_hg999_startupMuteEnabledKey, enabled);
 }
 
+static NSString * const axs_hg999_blockDynamicIslandKey = @"block_dynamic_island";
+
+BOOL axs_hg999_isDynamicIslandBlocked(void) {
+    id value = [[AxsHG999Config axs_hg999_shared]
+        axs_hg999_valueForKey:axs_hg999_blockDynamicIslandKey defaultValue:@NO];
+    return [value isKindOfClass:NSNumber.class] && [value boolValue];
+}
+
+BOOL axs_hg999_setDynamicIslandBlocked(BOOL blocked) {
+    return axs_hg999_writeBooleanPreference(axs_hg999_blockDynamicIslandKey, blocked);
+}
+
 // 按红果当前选中的标签页和样式参数重新应用原生底栏外观。
 void axs_hg999_refreshVideoTabBarAppearance(void) {
     void (^refresh)(void) = ^{

@@ -167,16 +167,23 @@ checks = {
     ]) and "FQVShortVideoVPlayerControlView" not in mute and "SSShortVideoOutterSeriesInfoView" not in mute,
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
     "全部具体 Hook 类和 selector 只有一个注册位置": (
-        len(hooks) == len(scoped_classes) == 28 and sum(registered.values()) == 62
+        len(hooks) == len(scoped_classes) == 31 and sum(registered.values()) == 66
+        and registered['MPNowPlayingInfoCenter', '-', 'setNowPlayingInfo:'] == 1
+        and registered['SSBookLiveActivityService', '-', 'areSystemActivitiesEnabled'] == 1
+        and registered['IESLiveDynamicIslandActivityService', '-', 'startDynamicActivity'] == 1
+        and registered['IESLiveDynamicIslandActivityService', '-', 'startDynamicRealtimeWithActivityType:activityDuration:'] == 1
         and registered['FQRJXCategoryCollectionView', '-', 'setContentOffset:'] == 1
         and registered['FQRJXCategoryCollectionView', '-', 'setContentOffset:animated:'] == 1
         and registered['FQRJXCategoryCollectionView', '-', 'layoutSubviews'] == 1
         and all(n == 1 for n in registered.values())
         and not any(c.startswith("UI") for c in scoped_classes)
     ),
-    "所有 Hook 的原生类只在集中头声明": (
+    "红果 Hook 读集中声明，系统媒体 Hook 使用 SDK 声明": (
         '#import "AxsHG999NativeInterfaces.h"' in private
-        and scoped_classes <= set(native_types) and len(native_types) == len(set(native_types))
+        and scoped_classes - {'MPNowPlayingInfoCenter'} <= set(native_types)
+        and '#import <MediaPlayer/MPNowPlayingInfoCenter.h>' in source
+        and 'MPNowPlayingInfoCenter' not in native_types + other_decls
+        and len(native_types) == len(set(native_types))
         and not set(native_types).intersection(other_decls)
     ),
     "全仓只解析一个原生根栏，不做类名子串或字符串 selector 匹配": (

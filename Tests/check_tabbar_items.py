@@ -20,9 +20,10 @@ private = read('Headers/AxsHG999Private.h')
 allhooks = '\n'.join(path.read_text() for path in sorted((root / 'Hooks').rglob('*.xm'))
     if path.is_file())
 checks = {
-    '独立页面入口保留原五项开关': 'if (section == 1) return 2' in page and
+    '底栏隐藏入口和功能开关共存': 'if (section == 1) return 2' in page and
         '底栏隐藏' in page and 'UITableViewCellAccessoryDisclosureIndicator' in page and
-        'AxsHG999TabBarSettingsViewController alloc' in page and 'section == 0 ? 5 : 0' in page,
+        'AxsHG999TabBarSettingsViewController alloc' in page and
+        'section == 0 ? AxsHG999BooleanOptionCount : 0' in page,
     '子页沿用内缩卡片和动态颜色': all(s in child for s in ['axs_hg999_settingsCardColor()',
         'UIColor.systemGroupedBackgroundColor', 'UIColor.labelColor', 'toggle.onTintColor']),
     '子页继承原导航与全屏设置页身份':

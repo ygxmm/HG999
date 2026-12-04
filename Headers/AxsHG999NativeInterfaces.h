@@ -298,6 +298,38 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 - (FQVShortVideoListViewController *)viewController;
 @end
 
+// 红果短视频 Now Playing 与实时活动服务使用的接口。
+@protocol FQVNowPlayingInfoPlayerProtocol;
+@interface FQVNowPlayingInfoCenter : NSObject
+@property (nonatomic, weak) id<FQVNowPlayingInfoPlayerProtocol> playingPlayer;
++ (instancetype)defaultCenter;
+- (void)refreshNowPlayingInfo;
+@end
+
+@interface HTSService : NSObject
+@end
+
+@interface SSService : HTSService
+@end
+
+@interface SSBookLiveActivityService : SSService
+- (BOOL)areSystemActivitiesEnabled;
+- (void)endAllActivitiesAsync;
+@end
+
+@interface SSLiveActivityWrapper : NSObject
++ (void)endAllActivities;
+@end
+
+@interface IESLiveGeneralBaseService : NSObject
+@end
+
+@interface IESLiveDynamicIslandActivityService : IESLiveGeneralBaseService
+- (void)startDynamicActivity;
+- (void)startDynamicRealtimeWithActivityType:(long long)activityType activityDuration:(id)duration;
+- (void)endDynamicActivityAll;
+@end
+
 @interface FQVPlayerVideoInfo : NSObject
 @property (nonatomic, assign) double videoWidth;
 @property (nonatomic, assign) double videoHeight;
