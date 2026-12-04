@@ -14,7 +14,7 @@ static void check(int *types, double bounds) {
     for (uint32_t mask = 0; mask <= 31; ++mask) {
         AxsHG999TopBarPlan plan = axs_hg999_topBarPlan(types, 5, mask);
         assert(plan.count == 5 && plan.visible > 0);
-        double end = 0, found = 0;
+        double end = 0, found = 0, start = NAN;
         double extent = axs_hg999_topBarContentWidth(plan, metrics, bounds);
         for (size_t i = 0; i < 5; ++i) {
             double x, width;
@@ -24,13 +24,13 @@ static void check(int *types, double bounds) {
             if (visible) {
                 assert(width == metrics.widths[i]); // native widths, never stretched
                 if (found) assert(fabs(x - end - metrics.spacing) < 1e-9);
-                else assert(x >= metrics.leading - 1e-9);
+                else start = x;
                 ++found;
                 end = x + width;
             } else assert(width == 0);
         }
         assert(found == plan.visible);
-        assert(fabs(end + metrics.trailing - extent) < 1e-9);
+        assert(fabs(start + end - extent) < 1e-9); // equal empty space on both sides
     }
 }
 
@@ -70,22 +70,30 @@ int main(void) {
                 if (isfinite(previousEnd)) assert(fabs(x - previousEnd - metrics.spacing) < 1e-9);
                 previousEnd = x + width - offset;
             }
-            assert(fabs(previousEnd - (273 - metrics.trailing)) < 1e-9);
+            double groupWidth = (plan.visible - 1) * metrics.spacing;
+            for (size_t i = 0; i < plan.count; ++i)
+                if (!axs_hg999_topBarHidden(plan, i)) groupWidth += metrics.widths[i];
+            assert(fabs(previousEnd - (273 + groupWidth) / 2) < 1e-9);
         }
     }
     assert(axs_hg999_topBarOffset(31, 273, 273) == 0);
     assert(axs_hg999_topBarOffset(31, 400, 273) == 31); // legitimate overflow can still scroll
     assert(axs_hg999_topBarOffset(999, 400, 273) == 127);
     assert(axs_hg999_topBarOffset(-31, 400, 273) == 0);
-    // The anchor is measured, not a hard-coded 16pt right inset. With a native
-    // recommendation right edge at 246.25, every hide/restore sequence preserves it.
-    metrics.trailing = 273 - 246.25;
+    // Unequal native edge insets must not bias the centered group. Exercise
+    // hide/restore sequences including one visible item and overflow viewports.
+    metrics.trailing = 26.75;
     uint32_t sequence[] = {1, 3, 7, 15, 7, 3, 1};
     for (size_t k = 0; k < sizeof(sequence) / sizeof(sequence[0]); ++k) {
         AxsHG999TopBarPlan p = axs_hg999_topBarPlan(native, 5, sequence[k]);
-        assert(axs_hg999_topBarSlot(p, 4, 273, metrics, &x, &width));
-        assert(fabs(x + width - 246.25) < 1e-9);
-        assert(width == 32);
+        double first = NAN, last = NAN;
+        for (size_t i = 0; i < p.count; ++i) {
+            if (axs_hg999_topBarHidden(p, i)) continue;
+            assert(axs_hg999_topBarSlot(p, i, 273, metrics, &x, &width));
+            if (!isfinite(first)) first = x;
+            last = x + width;
+        }
+        assert(fabs(first + last - 273) < 1e-9);
     }
-    puts("PASS top bar: 192 compact geometry combinations, native recommendation anchor, hide/restore and residual-offset regressions");
+    puts("PASS top bar: 192 centered compact geometry combinations, hide/restore and residual-offset regressions");
 }

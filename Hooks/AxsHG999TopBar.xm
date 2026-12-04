@@ -93,8 +93,6 @@ BOOL axs_hg999_setTopBarItemHidden(NSInteger type, BOOL hidden) {
 @property (nonatomic, assign) AxsHG999TopBarPlan plan;
 @property (nonatomic, assign) AxsHG999TopBarMetrics metrics;
 @property (nonatomic, assign) CGPoint nativeOffset;
-@property (nonatomic, assign) CGFloat recommendationTrailing;
-@property (nonatomic, assign) CGFloat recommendationWidth;
 @property (nonatomic, assign) long long nativeIndex;
 @property (nonatomic, assign) CGSize committedBoundsSize;
 @property (nonatomic, strong) NSHashTable<UIView *> *maskedIndicators;
@@ -227,33 +225,14 @@ static AxsHG999TopBarPlan axs_hg999_homeTopBarPlan(SSHGBookStoreCategoryTitleVie
         collection.numberOfSections != 1 || [collection numberOfItemsInSection:0] != (NSInteger)models.count) return {};
     AxsHG999TopBarPlan plan = axs_hg999_requestedTopBarPlan(types, models.count);
     if (!plan.hidden) return {};
-    // This version is anchored to the native recommendation at the trailing index.
-    // A different model topology is not guessed at or silently reordered.
-    if (types[plan.count - 1] != 16) return {};
-    AxsHG999TopBarLayout *owned = axs_hg999_layoutForTopBar(title);
-    CGFloat recommendationWidth = owned.recommendationWidth;
     metrics->leading = [title getContentEdgeInsetLeft];
+    metrics->trailing = [title getContentEdgeInsetRight];
     metrics->spacing = [title cellSpacing];
-    if (owned) {
-        metrics->trailing = owned.recommendationTrailing;
-    } else {
-        // Capture viewport coordinates BEFORE swapping away the native layout.
-        NSIndexPath *path = [NSIndexPath indexPathForItem:plan.count - 1 inSection:0];
-        UICollectionViewLayoutAttributes *attr = [collection.collectionViewLayout layoutAttributesForItemAtIndexPath:path];
-        CGRect frame = attr.frame;
-        double viewportRight = CGRectGetMaxX(frame) - collection.contentOffset.x;
-        if (!attr || attr.hidden || !isfinite(viewportRight) ||
-            viewportRight <= 0 || viewportRight > CGRectGetWidth(collection.bounds) ||
-            !isfinite(frame.size.width) || frame.size.width <= 0) return {};
-        metrics->trailing = CGRectGetWidth(collection.bounds) - viewportRight;
-        recommendationWidth = frame.size.width;
-    }
     for (NSUInteger i = 0; i < plan.count; ++i) {
         double labelWidth = [title getCellWidthAtIndex:i];
         if (!isfinite(labelWidth) || labelWidth <= 0) return {};
         metrics->widths[i] = labelWidth;
     }
-    metrics->widths[plan.count - 1] = recommendationWidth;
     if (!isfinite(axs_hg999_topBarContentWidth(plan, *metrics, CGRectGetWidth(collection.bounds)))) return {};
     return plan;
 }
@@ -322,8 +301,6 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
                 layout.titleView = title;
                 layout.nativeLayout = native;
                 layout.nativeOffset = collection.contentOffset;
-                layout.recommendationTrailing = metrics.trailing;
-                layout.recommendationWidth = metrics.widths[next.count - 1];
                 layout.nativeIndex = title.selectedIndex;
                 layout.scrollDirection = UICollectionViewScrollDirectionHorizontal;
                 layout.maskedIndicators = [NSHashTable weakObjectsHashTable];

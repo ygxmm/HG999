@@ -17,7 +17,7 @@ checks = {
     '全部恢复：原生状态刷新后再重载并提交几何': restore.index('[title refreshState]') < restore.index('[collection reloadData]') < restore.index('[native invalidateLayout]') < restore.index('[collection layoutIfNeeded]'),
     '原生刷新/重用后复核同一布局入口': bool(re.search(r'- \(void\)refreshState\s*\{\s*%orig;\s*axs_hg999_applyTopBarLayout\(self\);', s)),
     '提交防重入且无计时器/延迟补写': 'if (updating) return;' in apply and 'updating = YES;' in apply and 'updating = NO;' in apply and not re.search(r'dispatch_after|NSTimer|performSelector:.*afterDelay', s),
-    '推荐锚点取接管前原生实际屏幕坐标，后续复用同一锚点': all(x in s for x in ['CGRectGetMaxX(frame) - collection.contentOffset.x', 'layoutAttributesForItemAtIndexPath:path', 'metrics->trailing = owned.recommendationTrailing', 'layout.recommendationTrailing = metrics.trailing', 'metrics->widths[plan.count - 1] = recommendationWidth']),
+    '已删除推荐固定锚点和专用拓扑限制，所有栏目统一整组居中': 'recommendationTrailing' not in s and 'recommendationWidth' not in s and 'types[plan.count - 1] != 16' not in s and 'metrics->trailing = [title getContentEdgeInsetRight]' in s,
     '删除整行均分宽度并保留逐项原生几何': 'minimumWidth' not in s and 'layout.metrics = metrics' in s and 'metrics->widths[i] = labelWidth' in s,
     '只有一个首页标题Hook和一个提交协调器': s.count('%hook SSHGBookStoreCategoryTitleView') == 1 and s.count('static void axs_hg999_applyTopBarLayout(') == 1,
     '偏移归属绑定到同一首页标题/数据源/布局，非首页列表透传': all(x in s for x in ['static AxsHG999TopBarLayout *axs_hg999_ownedTopBarCollection', 'title.collectionView != collection', 'collection.superview != title', 'collection.delegate != (id)title', 'collection.dataSource != (id)title', 'if (!layout) return;']),

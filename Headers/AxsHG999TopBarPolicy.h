@@ -77,9 +77,12 @@ static inline bool axs_hg999_topBarSlot(AxsHG999TopBarPlan plan, size_t index,
                                        double *x, double *length) {
     double extent = axs_hg999_topBarContentWidth(plan, metrics, viewport);
     if (!isfinite(extent) || index >= plan.count || !x || !length) return false;
-    // Keep native item order and widths. Fill from the trailing edge towards the
-    // leading edge, skipping hidden indices entirely: no stretched/equal-width cells.
-    double cursor = extent - metrics.trailing;
+    // Keep the accepted native order, widths and spacing; center the compact
+    // group as a whole, not each item in an expanded equal-width slot.
+    double groupWidth = (plan.visible - 1) * metrics.spacing;
+    for (size_t i = 0; i < plan.count; ++i)
+        if (!axs_hg999_topBarHidden(plan, i)) groupWidth += metrics.widths[i];
+    double cursor = (extent + groupWidth) / 2;
     for (size_t end = plan.count; end > 0; --end) {
         size_t i = end - 1;
         bool hidden = axs_hg999_topBarHidden(plan, i);
