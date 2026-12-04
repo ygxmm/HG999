@@ -192,6 +192,7 @@ checks = {
             "indicator.bottom == state.appliedIndicatorBottomInset", "scroll.frame = state.nativeFrame", "axs_hg999_updateMineViewport(tabBar)",
             "axs_hg999_restoreMineViewport();"])
         and "else if (axs_hg999_mineViewport.scroll == self.scrollView) axs_hg999_restoreMineViewport();" in style
+        and "@implementation AxsHG999MineViewportState" in style
         and "mine.bgView" not in style and "axs_hg999_updateMineBackground" not in style
         and "additionalSafeAreaInsets" not in style
         and "@property (nonatomic, readonly) SSMyUser637NestedContainerScrollView *scrollView;" in native

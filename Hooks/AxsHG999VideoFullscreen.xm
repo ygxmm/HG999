@@ -30,7 +30,8 @@ static BOOL axs_hg999_shouldClearRootTabBar(SSTabBar *tabBar) {
 @property (nonatomic, assign) CGFloat appliedBottomInset;
 @property (nonatomic, assign) CGFloat nativeIndicatorBottomInset;
 @property (nonatomic, assign) CGFloat appliedIndicatorBottomInset;
-
+@end
+@implementation AxsHG999MineViewportState
 @end
 
 static AxsHG999MineViewportState *axs_hg999_mineViewport;
