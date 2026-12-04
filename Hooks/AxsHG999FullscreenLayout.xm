@@ -2,6 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #import "AxsHG999Private.h"
+#import "AxsHG999FeedPagePolicy.h"
 
 static char axs_hg999_nativeViewportHeightsKey;
 static char axs_hg999_nativeViewportAppliedHeightsKey;
@@ -135,6 +136,18 @@ static FQVShortVideoListPlayer *axs_hg999_listPlayerForController(UIViewControll
     FQVShortVideoListPlayer *player = ((FQVShortVideoListViewController *)controller).listPlayer;
     return [player isKindOfClass:objc_lookUpClass("FQVShortVideoListPlayer")] &&
         [player respondsToSelector:@selector(viewController)] && player.viewController == controller ? player : nil;
+}
+
+// 只认该列表实际持有且仍作为 uiContext 的原生组件，不改其 portrait/landscape 缓存。
+static FQVShortVideoListVCUIComponent *axs_hg999_uiComponentForList(UIViewController *controller) {
+    FQVShortVideoListPlayer *player = axs_hg999_listPlayerForController(controller);
+    if (![player respondsToSelector:@selector(uiComponent)] ||
+        ![player respondsToSelector:@selector(uiContext)]) return nil;
+    FQVShortVideoListVCUIComponent *component = player.uiComponent;
+    return [component isKindOfClass:objc_lookUpClass("FQVShortVideoListVCUIComponent")] &&
+        [component respondsToSelector:@selector(listVCContext)] && component.listVCContext == player &&
+        player.uiContext == component && [component respondsToSelector:@selector(viewController)] &&
+        component.viewController == controller ? component : nil;
 }
 
 // 使用该 listPlayer 原生持有的集合，不从视图树挑一个名字相似的 IGList 数据源。
@@ -280,31 +293,30 @@ static CGFloat axs_hg999_nativeViewportGap(UIViewController *listController,
     return gap;
 }
 
-// 取得被选中的可见视频页，布局变化后仍停留在同一条作品。
-static NSIndexPath *axs_hg999_currentVideoIndexPath(UICollectionView *collectionView) {
-    NSArray<NSIndexPath *> *paths = collectionView.indexPathsForVisibleItems;
-    if (paths.count == 0) {
-        return nil;
-    }
-
-    CGFloat viewportCenter = collectionView.contentOffset.y +
-                             collectionView.bounds.size.height * 0.5;
-    NSIndexPath *best = paths.firstObject;
-    CGFloat bestDistance = CGFLOAT_MAX;
-    for (NSIndexPath *path in paths) {
-        UICollectionViewLayoutAttributes *attributes =
-            [collectionView.collectionViewLayout layoutAttributesForItemAtIndexPath:path];
-        if (!attributes) {
-            continue;
-        }
-        CGFloat center = CGRectGetMidY(attributes.frame);
-        CGFloat distance = fabs(center - viewportCenter);
-        if (distance < bestDistance) {
-            bestDistance = distance;
-            best = path;
-        }
-    }
-    return best;
+// 尺寸变更只同步保住同一播放模型；adapter 更新、手势和身份变化交还原生刷新决定落点。
+static void axs_hg999_reanchorViewportModel(UIViewController *controller,
+                                             UICollectionView *collection,
+                                             IGListAdapter *adapter,
+                                             FQVShortVideoDataModel *model) {
+    FQVShortVideoListPlayer *player = axs_hg999_listPlayerForController(controller);
+    UIViewController *feedController = axs_hg999_homePortraitFeedController();
+    if (!model || player.currentVideoDataModel != model ||
+        axs_hg999_findActiveHomeFeedListController(feedController) != controller ||
+        axs_hg999_videoCollectionForList(controller) != collection ||
+        ![adapter isKindOfClass:objc_lookUpClass("IGListAdapter")] ||
+        collection.dataSource != adapter || adapter.collectionView != collection ||
+        adapter.viewController != controller ||
+        ![adapter respondsToSelector:@selector(isInUpdateBlock)] || adapter.isInUpdateBlock ||
+        collection.isTracking || collection.isDragging || collection.isDecelerating ||
+        ![adapter respondsToSelector:@selector(sectionForObject:)] ||
+        ![adapter respondsToSelector:@selector(objectAtSection:)]) return;
+    long long section = [adapter sectionForObject:model];
+    if (section < 0 || section >= [collection numberOfSections] ||
+        [adapter objectAtSection:section] != model ||
+        [collection numberOfItemsInSection:section] != 1) return;
+    NSIndexPath *path = [NSIndexPath indexPathForItem:0 inSection:section];
+    [collection scrollToItemAtIndexPath:path
+                     atScrollPosition:UICollectionViewScrollPositionTop animated:NO];
 }
 
 // 把视频分页视口扩到整屏，同时记录原生高度供关闭时还原。
@@ -336,6 +348,9 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
     }
     BOOL isActiveList = activeFeedController == feedController &&
         axs_hg999_findActiveHomeFeedListController(feedController) == listController;
+    FQVShortVideoListVCUIComponent *ui = axs_hg999_uiComponentForList(listController);
+    CGSize nativeSize = [ui respondsToSelector:@selector(portraitVideoSize)]
+        ? ui.portraitVideoSize : CGSizeZero;
     BOOL fullscreenRequested =
         [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
         axs_hg999_isVideoFullscreenEnabled();
@@ -376,7 +391,12 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
         if (!isActiveList || frame.size.height <= 0.0) {
             return;
         }
-        if (frame.size.height < boundsSize.height - 1.0) {
+        if (isfinite(nativeSize.width) && isfinite(nativeSize.height) &&
+            fabs(nativeSize.width - boundsSize.width) <= 0.5 && nativeSize.height > 0.0 &&
+            nativeSize.height <= boundsSize.height + 0.5) {
+            // native section 取 collectionContext.containerSize；uiContext 仍保有原生页高。
+            originalHeight = nativeSize.height;
+        } else if (frame.size.height < boundsSize.height - 1.0) {
             originalHeight = frame.size.height;
             axs_hg999_nativeViewportGap(listController, collectionView,
                                          tabController, originalHeight);
@@ -397,20 +417,24 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
         }
         heightMap[key] = @(originalHeight);
     }
-    BOOL enabled = isActiveList && fullscreenRequested;
-    CGFloat targetHeight = enabled ? boundsSize.height : originalHeight;
-    if (targetHeight <= 0.0) {
-        targetHeight = frame.size.height;
+    BOOL enabled = isActiveList && fullscreenRequested && ui;
+    CGFloat targetHeight = axs_hg999_feedPageHeight(enabled, isActiveList,
+        nativeSize.width, nativeSize.height, boundsSize.width, boundsSize.height);
+    if (!enabled || !isfinite(targetHeight) || targetHeight <= 0.0) {
+        targetHeight = originalHeight;
     }
     if (fabs(frame.size.height - targetHeight) <= 0.5) {
-        if (!enabled) {
+        if (enabled && targetHeight > originalHeight + 0.5) {
+            appliedHeightMap[key] = @(targetHeight);
+        } else {
             [appliedHeightMap removeObjectForKey:key];
         }
         return;
     }
 
-    NSIndexPath *currentIndexPath = isActiveList
-        ? axs_hg999_currentVideoIndexPath(collectionView) : nil;
+    FQVShortVideoDataModel *modelAtResize = isActiveList
+        ? axs_hg999_listPlayerForController(listController).currentVideoDataModel : nil;
+    IGListAdapter *adapterAtResize = (IGListAdapter *)collectionView.dataSource;
     frame.size.height = targetHeight;
     collectionView.frame = frame;
     if (enabled) {
@@ -422,26 +446,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
     [collectionView setNeedsLayout];
     [collectionView layoutIfNeeded];
 
-    if (currentIndexPath) {
-        __weak UICollectionView *weakCollectionView = collectionView;
-        __weak UIViewController *weakListController = listController;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            UICollectionView *currentCollection = weakCollectionView;
-            UIViewController *currentList = weakListController;
-            UIViewController *feedController = axs_hg999_homePortraitFeedController();
-            if (!currentCollection || !currentList ||
-                axs_hg999_findActiveHomeFeedListController(feedController) != currentList) {
-                return;
-            }
-            if (currentIndexPath.section < [currentCollection numberOfSections] &&
-                currentIndexPath.item <
-                    [currentCollection numberOfItemsInSection:currentIndexPath.section]) {
-                [currentCollection scrollToItemAtIndexPath:currentIndexPath
-                                          atScrollPosition:UICollectionViewScrollPositionTop
-                                                  animated:NO];
-            }
-        });
-    }
+    axs_hg999_reanchorViewportModel(listController, collectionView, adapterAtResize, modelAtResize);
 }
 
 // 在原生布局完成后更新首页视频集合的可视高度。
@@ -1679,23 +1684,25 @@ static BOOL axs_hg999_isShortVideoAdInsertPage(FQVShortVideoListPageSectionContr
 
 %end
 
-%hook FQVShortVideoSectionController
+// 原生 section 以 collectionContext.containerSize 建卡片；跳页以 uiContext.videoSize 算落点。
+// 两者共享视口策略；素材 portrait/landscape 尺寸、renderer 和控件缓存保持原生。
+%hook FQVShortVideoListVCUIComponent
 
-- (CGSize)sizeForItemAtIndex:(long long)index {
+- (CGSize)videoSize {
     CGSize originalSize = %orig;
-    UIViewController *listController = axs_hg999_listOwningSection(self);
+    UIViewController *listController = [self respondsToSelector:@selector(viewController)]
+        ? self.viewController : nil;
     UIViewController *feedController = axs_hg999_homePortraitFeedController();
-    FQVShortVideoDataModel *dataModel = [self respondsToSelector:@selector(model)] ? [self model] : nil;
-    if (!listController || !feedController ||
-        axs_hg999_findActiveHomeFeedListController(feedController) != listController ||
-        !axs_hg999_videoModelIsPortrait(dataModel) ||
-        ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
-        !axs_hg999_isVideoFullscreenEnabled()) {
+    if (!listController.isViewLoaded || !feedController ||
+        axs_hg999_uiComponentForList(listController) != self ||
+        axs_hg999_findActiveHomeFeedListController(feedController) != listController) {
         return originalSize;
     }
-
-    CGSize fullScreenSize = listController.view.bounds.size;
-    originalSize.height = fullScreenSize.height;
+    CGSize viewport = listController.view.bounds.size;
+    BOOL enabled = [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
+        axs_hg999_isVideoFullscreenEnabled();
+    originalSize.height = axs_hg999_feedPageHeight(enabled, YES,
+        originalSize.width, originalSize.height, viewport.width, viewport.height);
     return originalSize;
 }
 

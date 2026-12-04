@@ -130,6 +130,7 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @class FQVShortVideoListViewController;
 @class FQVShortVideoDataModel;
 @class FQVShortVideoListVCScrollComponent;
+@class FQVShortVideoListVCUIComponent;
 @protocol FQVShortVideoListVCContext;
 
 // 短视频右侧原生互动栏与头像锚点（Eggplant Debug class dump）。
@@ -273,6 +274,8 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @interface FQVShortVideoListPlayer : NSObject
 @property (nonatomic, readonly, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) FQVShortVideoListVCScrollComponent *scrollComponent;
+@property (nonatomic, strong) FQVShortVideoListVCUIComponent *uiComponent;
+@property (nonatomic, weak) id uiContext;
 @property (nonatomic, weak) FQVShortVideoListViewController *viewController;
 @property (nonatomic, strong) FQVShortVideoDataModel *currentVideoDataModel;
 - (BOOL)isFullScreen;
@@ -283,6 +286,16 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 
 @interface FQVShortVideoListViewController : FQVBaseViewController
 @property (nonatomic, strong) FQVShortVideoListPlayer *listPlayer;
+@end
+
+@interface FQVShortVideoListVCComponent : NSObject
+@property (nonatomic, weak) id<FQVShortVideoListVCContext> listVCContext;
+@end
+
+@interface FQVShortVideoListVCUIComponent : FQVShortVideoListVCComponent
+@property (nonatomic, assign) CGSize portraitVideoSize;
+- (CGSize)videoSize;
+- (FQVShortVideoListViewController *)viewController;
 @end
 
 @interface FQVPlayerVideoInfo : NSObject
@@ -335,6 +348,9 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @property (nonatomic, weak) UIViewController *viewController;
 @property (nonatomic, weak) UICollectionView *collectionView;
 @property (nonatomic, weak) id<IGListAdapterDataSource> dataSource;
+@property (nonatomic, assign) BOOL isInUpdateBlock;
+- (long long)sectionForObject:(id)object;
+- (id)objectAtSection:(long long)section;
 // 类归档没有展开完成回调签名；此处只传 nil。
 - (void)reloadDataWithCompletion:(id)completion;
 @end
@@ -346,10 +362,6 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 
 @interface IGListSectionController : NSObject
 @property (nonatomic, weak) id<IGListCollectionContext> collectionContext;
-@end
-
-@interface FQVShortVideoSectionController : IGListSectionController
-- (FQVShortVideoDataModel *)model;
 @end
 
 @interface FQVShortVideoListPageSectionController : IGListSectionController

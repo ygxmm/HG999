@@ -74,14 +74,14 @@ checks = {
                       style.partition("%hook SSTabBarController\n")[2].partition("%end")[0]) is not None
     ),
     "回首页 list viewDidAppear 后刷新 portrait renderer": all(x in layout for x in ["- (void)viewDidAppear:(BOOL)animated", "activeListController == listController", "axs_hg999_refreshVideoFeedLayout();"]) and "axs_hg999_refreshVideoFeedLayout()" not in style,
-    "只按真实竖屏素材扩大分页尺寸": all(x in layout for x in ["axs_hg999_videoModelIsPortrait", "videoWidth", "videoHeight", "originalSize.height = fullScreenSize.height"]),
+    "分页页高与素材方向分离，renderer 仍只扩真实竖屏素材": all(x in layout for x in ["axs_hg999_videoModelIsPortrait", "videoWidth", "videoHeight", "%hook FQVShortVideoListVCUIComponent", "axs_hg999_feedPageHeight("]) and "%hook FQVShortVideoSectionController\n" not in layout,
     "透明 helper 只改直接背景及按钮 alpha 并可恢复": all(x in style for x in ["lightEffectView", "darkEffectView", "lineView", "view.alpha = 0.0", "view.hidden = YES", "button.alpha = 1.0;", "@\"alphaOnly\": @YES", "if (!snapshot[@\"alphaOnly\"])" ]) and all(x not in style for x in ["button.hidden =", "button.frame =", "button.isUserInteractionEnabled"]),
     "背景图仅在 direct typed imageView 有内容时进入可逆快照": all(x in style for x in ["tabBar.backgroundImageView", "backgroundImage.superview == tabBar", "backgroundImage.image || backgroundImage.layer.contents", "@\"hidden\": @(view.hidden)", "view.hidden = [snapshot[@\"hidden\"] boolValue]"]),
     "列表视口随开关扩展并可恢复": all(x in layout for x in ["boundsSize.height", "originalHeight", "collectionView.frame = frame", "invalidateLayout"]),
-    "分页尺寸适配全屏 viewport": "originalSize.height = fullScreenSize.height" in layout,
+    "分页尺寸适配全屏 viewport": "axs_hg999_feedPageHeight(" in layout and "originalSize.height = fullScreenSize.height" not in layout,
     "播放器画面填满 cell 且不改原生控件 inset": "mediaContainer.frame = cellView.bounds" in layout and "playerView.frame = mediaContainer.bounds" in layout and "setContentInsetBottom:" not in layout,
-    "分页后回到当前同一作品": "scrollToItemAtIndexPath:currentIndexPath" in layout,
-    "关闭开关时能跨标签恢复原始分页": "activeFeedController ?:" in layout and "axs_hg999_retainedHomeFeedController(tabController)" in layout and "CGFloat targetHeight = enabled ? boundsSize.height : originalHeight;" in layout,
+    "分页后仅按当前同一模型同步重锚": "axs_hg999_reanchorViewportModel" in layout and "[adapter objectAtSection:section] != model" in layout and "scrollToItemAtIndexPath:path" in layout and "currentIndexPath" not in layout,
+    "关闭开关时能跨标签恢复原始分页": "activeFeedController ?:" in layout and "axs_hg999_retainedHomeFeedController(tabController)" in layout and "axs_hg999_feedPageHeight(enabled, isActiveList," in layout,
     "开关分别刷新外观与内容布局": "axs_hg999_refreshVideoFeedLayout()" in setting and "axs_hg999_refreshVideoTabBarAppearance()" in setting,
     "底栏原生外观不复制伪样式": "axs_hg999_transparentTabBarStyle" not in style and "style.backgroundColor =" not in style and "SSTabBarAppearanceStyle *style =" not in style and "%orig;" in style,
     "全屏 renderer 保持全高且 UI overlay 根限在原生 viewport": all(
@@ -212,7 +212,7 @@ checks = {
         (15711.44736842104 - 768) ==
         (15711.44736842104 - (768 + 84) + 84)
     ),
-    "分页 Hook selector 唯一": len(re.findall(r"(?m)^%hook FQVShortVideoListViewController$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoSectionController$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoPlayerCellView$", layout)) == 1,
+    "分页 Hook selector 唯一": len(re.findall(r"(?m)^%hook FQVShortVideoListViewController$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoListVCUIComponent$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoPlayerCellView$", layout)) == 1,
 }
 for name, ok in checks.items():
     print(("PASS" if ok else "FAIL"), name)

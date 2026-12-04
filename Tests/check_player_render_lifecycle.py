@@ -109,8 +109,9 @@ active_list_helper = body_for(r"static\s+UIViewController\s*\*\s*axs_hg999_findA
 portrait_helper = body_for(r"static\s+BOOL\s+axs_hg999_videoModelIsPortrait\s*\(")
 video_size_helper = body_for(r"static\s+BOOL\s+axs_hg999_videoModelSize\s*\(")
 cell_active_helper = body_for(r"static\s+UIViewController\s*\*\s*axs_hg999_fullscreenHomeListForCell\s*\(")
-section_hook = hook_body("FQVShortVideoSectionController")
-section_size = body_for(r"-\s*\(\s*CGSize\s*\)\s*sizeForItemAtIndex:", section_hook)
+page_hook = hook_body("FQVShortVideoListVCUIComponent")
+page_size = body_for(r"-\s*\(\s*CGSize\s*\)\s*videoSize\s*\{", page_hook)
+reanchor = body_for(r"static\s+void\s+axs_hg999_reanchorViewportModel\s*\(")
 refresh_feed = body_for(r"void\s+axs_hg999_refreshVideoFeedLayout\s*\(")
 refresh_visible_cells = functions.get("axs_hg999_refreshVisiblePlayerRenderCells", ("", ""))[0]
 reconcile_visible_cell = functions.get("axs_hg999_reconcileVisiblePlayerCell", ("", ""))[0]
@@ -148,22 +149,19 @@ check("竖屏方向从短视频 model 宽高和统一尺寸策略判定",
       bool(portrait_helper) and "axs_hg999_videoModelSize(dataModel" in portrait_helper
       and bool(video_size_helper) and all(x in video_size_helper for x in ["videoInfo", "shortVideoModel", "videoWidth", "videoHeight"])
       and "height > width" in source and "width > 0.0" in source)
-check("Section sizing 横屏保留 native，竖屏才扩至 viewport",
-      bool(section_size) and "axs_hg999_videoModelIsPortrait(dataModel)" in section_size
-      and "respondsToSelector:@selector(model)" in section_size
-      and section_size.find("axs_hg999_videoModelIsPortrait(dataModel)") < section_size.find("originalSize.height = fullScreenSize.height")
-      and "return originalSize;" in section_size)
-check("section 异步回滚仅作用于当前活动分类",
-      "axs_hg999_homePortraitFeedController()" in source
-      and "axs_hg999_findActiveHomeFeedListController(feedController) != currentList" in source)
+check("分页页槽由原生 videoSize 与 collection 共享策略，不再按素材单独改 item",
+      bool(page_size) and "axs_hg999_feedPageHeight(" in page_size
+      and "axs_hg999_uiComponentForList(listController) != self" in page_size
+      and "return originalSize;" in page_size
+      and "%hook FQVShortVideoSectionController\n" not in source
+      and "setPortraitVideoSize:" not in source and "setLandscapeVideoSize:" not in source)
+check("尺寸变更重锚同步核对同一模型和当前活动分类，不保留旧索引 block",
+      bool(reanchor) and "player.currentVideoDataModel != model" in reanchor
+      and "axs_hg999_findActiveHomeFeedListController(feedController) != controller" in reanchor
+      and "[adapter objectAtSection:section] != model" in reanchor
+      and "adapter.isInUpdateBlock" in reanchor
+      and "axs_hg999_currentVideoIndexPath" not in source)
 
-def item_height(original_height, viewport_height, enabled, width, height):
-    return viewport_height if enabled and width > 0 and height > width else original_height
-
-check("模型：720×1280竖屏分页扩至852", item_height(762, 852, True, 720, 1280) == 852)
-check("模型：1280×720横屏分页保留762", item_height(762, 852, True, 1280, 720) == 762)
-check("模型：方向未知时不误扩分页", item_height(762, 852, True, 0, 0) == 762)
-check("模型：全屏关闭时竖屏仍保留原高度", item_height(762, 852, False, 720, 1280) == 762)
 check("播放器 renderer 仍由竖屏门槛控制，不借横屏控件路径扩画面",
       bool(cell_active_helper) and "axs_hg999_videoPlayerCellIsPortrait" not in cell_active_helper
       and re.search(r"axs_hg999_fullscreenHomeListForCell\(cellView\)\s*&&\s*axs_hg999_videoPlayerCellIsPortrait\(cellView\)", coordinator)

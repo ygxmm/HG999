@@ -85,6 +85,9 @@ jobs:
       - name: Verify fullscreen layout contract
         run: python3 Tests/check_fullscreen_layout.py
 
+      - name: Verify native feed paging consistency after refresh
+        run: python3 Tests/check_feed_page_consistency.py
+
       - name: Verify independent fullscreen and transparency settings
         run: python3 Tests/check_independent_video_settings.py
 

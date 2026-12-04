@@ -143,7 +143,7 @@ checks = {
     "关闭时跨标签仅恢复有快照且仍归插件所有的高度": all(token in viewport for token in (
         "activeFeedController ?:", "axs_hg999_nativeViewportHeightsKey",
         "axs_hg999_nativeViewportAppliedHeightsKey", "if (!isActiveList)",
-        "!ownedHeight", "? axs_hg999_currentVideoIndexPath(collectionView) : nil")),
+        "!ownedHeight", "modelAtResize = isActiveList")),
     "广告按 top/selected 路由且商城只接受唯一可见子列表": all(token in ad_route for token in (
         "axs_hg999_rootNavigationHost", "axs_hg999_selectedTabTopController",
         "axs_hg999_uniqueVisibleShortVideoList", "axs_hg999_isVisibleShortVideoList"))
