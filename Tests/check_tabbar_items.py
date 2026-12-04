@@ -40,8 +40,8 @@ checks = {
         'void axs_hg999_refreshTabBarItems(void)' in items and 'setNeedsLayout' in items,
     '外部开关变化走主队列同一入口': all(s in items for s in
         ['AxsHG999PreferencesChanged', 'NSOperationQueue.mainQueue', 'dispatch_get_main_queue()']),
-    '旧布局前撤销且唯一事务后应用': hooks.count('axs_hg999_restoreTabBarItems(tabBar);') == 1 and
-        hooks.count('axs_hg999_applyTabBarItems(tabBar);') == 1 and 'updateDepth' in hooks,
+    '旧布局前撤销且唯一事务后调度': hooks.count('axs_hg999_restoreTabBarItems(tabBar);') == 1 and
+        hooks.count('axs_hg999_scheduleTabBarItems(tabBar);') == 1 and 'updateDepth' in hooks,
     '无重复SSTabBar布局Hook': len(re.findall(r'^%hook SSTabBar$', allhooks, re.M)) == 1,
     '重建和更新前归还旧item状态': all(s in hooks for s in
         ['- (void)setItems:(NSArray *)items {', 'animated:(BOOL)animated {',
