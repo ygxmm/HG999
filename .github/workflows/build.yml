@@ -100,12 +100,6 @@ jobs:
       - name: Verify individual tab hiding and centered layout
         run: python3 Tests/check_tabbar_items.py
 
-      - name: Verify tab layout deferred commit ordering
-        run: python3 Tests/check_tabbar_deferred_commit.py
-
-      - name: Verify tab visibility transaction has no flash
-        run: python3 Tests/check_tabbar_visibility_lifecycle.py
-
       - name: Verify reversible tab bar transparency contract
         run: python3 Tests/check_tabbar_setter_contract.py
 

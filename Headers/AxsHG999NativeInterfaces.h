@@ -84,10 +84,6 @@
                      refreshImages:(BOOL)refreshImages;
 @end
 
-@protocol SSTabBarTextButtonLayoutProtocol <NSObject>
-- (void)updateLayoutConstraints;
-@end
-
 @interface SSTabBarTextButton : UIControl
 @end
 

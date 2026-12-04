@@ -1,30 +1,20 @@
 #import "AxsHG999Private.h"
 #import "AxsHG999TabBarItemPolicy.h"
 
-// 保存的只有本模块写过的状态；弱引用不把离开的底栏/旧按钮保活。
-@interface AxsHG999TabItemSnapshot : NSObject
-@property (nonatomic, weak) UIControl *button;
-@property (nonatomic, weak) UIView *parent;
-@property (nonatomic, weak) id<SSTabBarButtonItemProtocol> item;
-@property (nonatomic, assign) CGRect nativeBounds;
-@property (nonatomic, assign) CGRect appliedBounds;
-@property (nonatomic, assign) CGPoint nativeCenter;
-@property (nonatomic, assign) CGPoint appliedCenter;
-@property (nonatomic, assign) BOOL nativeHidden;
-@property (nonatomic, assign) BOOL appliedHidden;
-@property (nonatomic, assign) BOOL hadModel;
-@property (nonatomic, assign) int itemType;
+// Only the root bar's verified horizontal chain is replaced. UIKit continues
+// to own the vertical axis and the buttons' internal text/icon constraints.
+@interface AxsHG999TabLayout : NSObject
+@property (nonatomic, weak) UIView *content;
+@property (nonatomic, copy) NSArray<UIControl *> *buttons;
+@property (nonatomic, copy) NSArray<NSLayoutConstraint *> *native;
+@property (nonatomic, copy) NSArray<NSLayoutConstraint *> *installed;
+@property (nonatomic, copy) NSIndexSet *visible;
+@property (nonatomic, strong) NSHashTable<UIControl *> *hiddenByPlugin;
 @end
-@implementation AxsHG999TabItemSnapshot
+@implementation AxsHG999TabLayout
 @end
 
-static char axs_hg999_tabItemSnapshotsKey;
-
-// 原生按钮自己的布局入口会重算 icon/text 内容容器；外框尺寸变化时必须同步调用。
-static void axs_hg999_relayoutNativeTabButtonContents(UIControl *button) {
-    if (![button respondsToSelector:@selector(updateLayoutConstraints)]) return;
-    [(id<SSTabBarTextButtonLayoutProtocol>)button updateLayoutConstraints];
-}
+static char axs_hg999_tabLayoutKey;
 
 void axs_hg999_refreshTabBarItems(void) {
     void (^refresh)(void) = ^{
@@ -102,132 +92,157 @@ NSArray<NSDictionary *> *axs_hg999_tabBarItemOptions(void) {
     return options;
 }
 
-static BOOL axs_hg999_restoreTabItemGeometryIfOwned(
-    SSTabBar *bar, AxsHG999TabItemSnapshot *saved) {
-    UIControl *button = saved.button;
-    if (!button ||
-        (saved.hadModel && (!saved.item || saved.item.type != saved.itemType ||
-         saved.item.tabBarButton != button)) ||
-        axs_hg999_modelForTabButton(bar, button) != saved.item) return NO;
-    BOOL contentGeometryChanged = NO;
-    if (button.superview == saved.parent && saved.parent) {
-        if (CGRectEqualToRect(button.bounds, saved.appliedBounds) &&
-            !CGRectEqualToRect(button.bounds, saved.nativeBounds)) {
-            button.bounds = saved.nativeBounds;
-            contentGeometryChanged = YES;
-        }
-        if (CGPointEqualToPoint(button.center, saved.appliedCenter) &&
-            !CGPointEqualToPoint(button.center, saved.nativeCenter)) {
-            button.center = saved.nativeCenter;
-            contentGeometryChanged = YES;
-        }
+static BOOL axs_hg999_horizontal(NSLayoutAttribute a) {
+    switch (a) {
+        case NSLayoutAttributeLeft: case NSLayoutAttributeRight:
+        case NSLayoutAttributeLeading: case NSLayoutAttributeTrailing:
+        case NSLayoutAttributeWidth: case NSLayoutAttributeCenterX:
+        case NSLayoutAttributeLeftMargin: case NSLayoutAttributeRightMargin:
+        case NSLayoutAttributeLeadingMargin: case NSLayoutAttributeTrailingMargin:
+        case NSLayoutAttributeCenterXWithinMargins: return YES;
+        default: return NO;
     }
-    if (contentGeometryChanged)
-        axs_hg999_relayoutNativeTabButtonContents(button);
+}
+
+static NSArray<NSLayoutConstraint *> *axs_hg999_horizontalChain(UIView *content, NSArray *buttons) {
+    NSMutableArray *chain = [NSMutableArray array];
+    for (NSLayoutConstraint *c in content.constraints) {
+        if (!c.active) continue;
+        if ((axs_hg999_horizontal(c.firstAttribute) && [buttons indexOfObjectIdenticalTo:c.firstItem] != NSNotFound) ||
+            (c.secondItem && axs_hg999_horizontal(c.secondAttribute) &&
+             [buttons indexOfObjectIdenticalTo:c.secondItem] != NSNotFound)) [chain addObject:c];
+    }
+    return chain;
+}
+
+static BOOL axs_hg999_hasLink(NSArray<NSLayoutConstraint *> *chain, id first, NSLayoutAttribute a,
+                              id second, NSLayoutAttribute b, CGFloat gap) {
+    for (NSLayoutConstraint *c in chain) {
+        if (c.firstItem == first && c.firstAttribute == a && c.secondItem == second &&
+            c.secondAttribute == b && c.relation == NSLayoutRelationEqual &&
+            c.multiplier == 1 && c.priority == UILayoutPriorityRequired && c.constant == gap) return YES;
+    }
+    return NO;
+}
+
+static BOOL axs_hg999_isNativeChain(UIView *content, NSArray<UIControl *> *buttons,
+                                   NSArray<NSLayoutConstraint *> *chain) {
+    if (!buttons.count || chain.count != 2 * buttons.count) return NO;
+    if (!axs_hg999_hasLink(chain, buttons.firstObject, NSLayoutAttributeLeft, content, NSLayoutAttributeLeft, 0) ||
+        !axs_hg999_hasLink(chain, buttons.lastObject, NSLayoutAttributeRight, content, NSLayoutAttributeRight, 0)) return NO;
+    for (NSUInteger i = 0; i < buttons.count; ++i) {
+        UIControl *button = buttons[i];
+        if (button.translatesAutoresizingMaskIntoConstraints) return NO;
+        if (i && (!axs_hg999_hasLink(chain, button, NSLayoutAttributeLeft, buttons[i-1], NSLayoutAttributeRight, 4) ||
+                  !axs_hg999_hasLink(chain, button, NSLayoutAttributeWidth, buttons[i-1], NSLayoutAttributeWidth, 0))) return NO;
+    }
     return YES;
 }
 
-// 原生布局开始前只归还几何，不揭开插件隐藏项，也保留快照供布局结束时判定原生状态。
-void axs_hg999_restoreTabBarItemGeometry(SSTabBar *bar) {
-    if (!NSThread.isMainThread) return;
-    NSArray<AxsHG999TabItemSnapshot *> *snapshots =
-        objc_getAssociatedObject(bar, &axs_hg999_tabItemSnapshotsKey);
-    if (!snapshots.count) return;
-    [UIView performWithoutAnimation:^{
-        for (AxsHG999TabItemSnapshot *saved in snapshots)
-            axs_hg999_restoreTabItemGeometryIfOwned(bar, saved);
-    }];
+static void axs_hg999_releaseHorizontal(AxsHG999TabLayout *state) {
+    if (!state.installed.count) return;
+    [NSLayoutConstraint deactivateConstraints:state.installed];
+    UIView *content = state.content;
+    BOOL intact = content != nil;
+    for (UIControl *button in state.buttons) intact &= button.superview == content;
+    // If UIKit has already installed a replacement chain, never revive the old one over it.
+    if (intact && !axs_hg999_horizontalChain(content, state.buttons).count)
+        [NSLayoutConstraint activateConstraints:state.native];
+    state.installed = nil;
+    state.native = nil;
+    state.visible = nil;
 }
 
-void axs_hg999_restoreTabBarItems(SSTabBar *bar) {
-    NSArray<AxsHG999TabItemSnapshot *> *snapshots =
-        objc_getAssociatedObject(bar, &axs_hg999_tabItemSnapshotsKey);
-    if (!snapshots.count) return;
-    objc_setAssociatedObject(bar, &axs_hg999_tabItemSnapshotsKey, nil,
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [UIView performWithoutAnimation:^{
-        for (AxsHG999TabItemSnapshot *saved in snapshots) {
-            UIControl *button = saved.button;
-            if (!axs_hg999_restoreTabItemGeometryIfOwned(bar, saved)) continue;
-            // 同一模型临时换父层也撤回 hidden，旧父层坐标则不跨层恢复.
-            if (button.hidden == saved.appliedHidden) button.hidden = saved.nativeHidden;
+void axs_hg999_prepareTabBarItemsForRebuild(SSTabBar *bar) {
+    if (!NSThread.isMainThread || !bar) return;
+    axs_hg999_releaseHorizontal(objc_getAssociatedObject(bar, &axs_hg999_tabLayoutKey));
+}
+
+static BOOL axs_hg999_sameButtons(NSArray *old, NSArray *buttons) {
+    if (old.count != buttons.count) return NO;
+    for (NSUInteger i = 0; i < buttons.count; ++i) if (old[i] != buttons[i]) return NO;
+    return YES;
+}
+
+static NSArray<NSLayoutConstraint *> *axs_hg999_buildSlots(UIView *content, NSArray<UIControl *> *buttons,
+                                                          NSIndexSet *visible, const double *widths) {
+    NSMutableArray *slots = [NSMutableArray array];
+    UIControl *previous = nil;
+    for (NSUInteger i = 0; i < buttons.count; ++i) {
+        UIControl *button = buttons[i];
+        if ([visible containsIndex:i]) {
+            [slots addObject:[button.leftAnchor constraintEqualToAnchor:previous ? previous.rightAnchor : content.leftAnchor]];
+            [slots addObject:[button.widthAnchor constraintEqualToAnchor:content.widthAnchor multiplier:widths[i]]];
+            previous = button;
+        } else {
+            // Keep an unambiguous, noninteractive location for the hidden native view.
+            [slots addObject:[button.centerXAnchor constraintEqualToAnchor:content.centerXAnchor]];
+            [slots addObject:[button.widthAnchor constraintEqualToAnchor:content.widthAnchor multiplier:1.0 / buttons.count]];
         }
-    }];
+    }
+    return slots;
+}
+
+static void axs_hg999_reconcileTabBarItems(SSTabBar *bar, AxsHG999TabLayout *state) {
+    BOOL enabled = axs_hg999_isOwnedTabItemBar(bar) && [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled];
+    NSArray<UIControl *> *buttons = enabled ? axs_hg999_nativeItemButtons(bar) : @[];
+    UIView *content = bar.contentView;
+    bool nativeHidden[32] = {0}, requested[32] = {0}, hidden[32] = {0};
+    double origins[32] = {0}, widths[32] = {0};
+    NSUInteger count = buttons.count;
+    for (NSUInteger i = 0; i < count; ++i) {
+        UIControl *button = buttons[i];
+        id<SSTabBarButtonItemProtocol> item = axs_hg999_modelForTabButton(bar, button);
+        nativeHidden[i] = button.hidden && ![state.hiddenByPlugin containsObject:button];
+        requested[i] = item && axs_hg999_isTabBarItemHidden(item.type);
+    }
+    BOOL changed = axs_hg999_tabItemSlots(0, 1, nativeHidden, requested, count, true, hidden, origins, widths);
+    NSMutableIndexSet *visible = [NSMutableIndexSet indexSet];
+    NSHashTable<UIControl *> *nextHidden = [NSHashTable weakObjectsHashTable];
+    for (NSUInteger i = 0; i < count; ++i) {
+        if (!hidden[i]) [visible addIndex:i];
+        if (requested[i] && !nativeHidden[i]) [nextHidden addObject:buttons[i]];
+    }
+    for (UIControl *button in nextHidden) if (!button.hidden) button.hidden = YES;
+    BOOL compact = changed && visible.count > 0;
+    BOOL keep = compact && state.installed.count && state.content == content &&
+        axs_hg999_sameButtons(state.buttons, buttons) && [state.visible isEqualToIndexSet:visible];
+    if (keep) {
+        NSArray *active = axs_hg999_horizontalChain(content, buttons);
+        keep = active.count == state.installed.count;
+        for (NSLayoutConstraint *c in state.installed) if ([active indexOfObjectIdenticalTo:c] == NSNotFound) keep = NO;
+    }
+    if (!keep) {
+        axs_hg999_releaseHorizontal(state);
+        NSArray *native = compact ? axs_hg999_horizontalChain(content, buttons) : nil;
+        if (compact && axs_hg999_isNativeChain(content, buttons, native)) {
+            NSArray *slots = axs_hg999_buildSlots(content, buttons, visible, widths);
+            [NSLayoutConstraint deactivateConstraints:native];
+            [NSLayoutConstraint activateConstraints:slots];
+            state.content = content;
+            state.buttons = buttons;
+            state.native = native;
+            state.installed = slots;
+            state.visible = visible;
+        } else {
+            state.content = nil;
+            state.buttons = nil;
+        }
+    }
+    for (UIControl *button in state.hiddenByPlugin) {
+        if (![nextHidden containsObject:button] && button.hidden) button.hidden = NO;
+    }
+    state.hiddenByPlugin = nextHidden;
 }
 
 void axs_hg999_applyTabBarItems(SSTabBar *bar) {
-    // 每次提交都重新取得当前原生布局，关闭或换根栏只撤销自己的变更。
-    if (!NSThread.isMainThread) return;
+    if (!NSThread.isMainThread || !bar) return;
+    AxsHG999TabLayout *state = objc_getAssociatedObject(bar, &axs_hg999_tabLayoutKey);
+    if (!state) {
+        if (!axs_hg999_isOwnedTabItemBar(bar)) return;
+        state = [AxsHG999TabLayout new];
+        objc_setAssociatedObject(bar, &axs_hg999_tabLayoutKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     axs_hg999_observeTabItemPreferences();
-    axs_hg999_restoreTabBarItems(bar);
-    if (!axs_hg999_isOwnedTabItemBar(bar) ||
-        ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled]) return;
-    NSArray<UIControl *> *buttons = [axs_hg999_nativeItemButtons(bar)
-        sortedArrayUsingComparator:^NSComparisonResult(UIControl *a, UIControl *b) {
-            CGFloat left = a.center.x - CGRectGetWidth(a.bounds) * 0.5;
-            CGFloat right = b.center.x - CGRectGetWidth(b.bounds) * 0.5;
-            return left < right ? NSOrderedAscending :
-                (left > right ? NSOrderedDescending : NSOrderedSame);
-        }];
-    NSUInteger count = buttons.count;
-    if (count == 0 || count > 32) return;
-    bool nativeHidden[32] = {0}, requested[32] = {0}, hidden[32] = {0};
-    double origins[32] = {0}, widths[32] = {0};
-    NSMutableArray<AxsHG999TabItemSnapshot *> *snapshots = [NSMutableArray array];
-    for (NSUInteger i = 0; i < count; ++i) {
-        UIControl *button = buttons[i];
-        CGRect bounds = button.bounds;
-        CGPoint center = button.center;
-        if (!isfinite(center.x) || !isfinite(center.y) ||
-            !isfinite(bounds.origin.x) || !isfinite(bounds.origin.y) ||
-            !isfinite(bounds.size.width) || !isfinite(bounds.size.height) ||
-            bounds.size.width <= 0.0 || bounds.size.height <= 0.0) return;
-        id<SSTabBarButtonItemProtocol> item = axs_hg999_modelForTabButton(bar, button);
-        nativeHidden[i] = button.hidden;
-        // 未识别或新增的原生项目默认保留，不用字符串/位置猜其身份。
-        requested[i] = item && axs_hg999_isTabBarItemHidden(item.type);
-        AxsHG999TabItemSnapshot *saved = [AxsHG999TabItemSnapshot new];
-        saved.button = button;
-        saved.parent = button.superview;
-        saved.item = item;
-        saved.hadModel = item != nil;
-        saved.itemType = item ? item.type : 0;
-        saved.nativeBounds = bounds;
-        saved.nativeCenter = center;
-        saved.nativeHidden = button.hidden;
-        [snapshots addObject:saved];
-    }
-    CGRect bounds = bar.contentView.bounds;
-    if (!axs_hg999_tabItemSlots(CGRectGetMinX(bounds), CGRectGetWidth(bounds),
-        nativeHidden, requested, count, true, hidden, origins, widths)) return;
-    for (NSUInteger i = 0; i < count; ++i) {
-        AxsHG999TabItemSnapshot *saved = snapshots[i];
-        CGRect bounds = saved.nativeBounds;
-        CGPoint center = saved.nativeCenter;
-        if (!hidden[i]) {
-            bounds.size.width = widths[i];
-            center.x = origins[i] + widths[i] * 0.5;
-        }
-        saved.appliedBounds = bounds;
-        saved.appliedCenter = center;
-        saved.appliedHidden = hidden[i];
-    }
-    objc_setAssociatedObject(bar, &axs_hg999_tabItemSnapshotsKey, snapshots,
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [UIView performWithoutAnimation:^{
-        for (AxsHG999TabItemSnapshot *saved in snapshots) {
-            saved.button.hidden = saved.appliedHidden;
-            BOOL contentGeometryChanged = NO;
-            if (!CGRectEqualToRect(saved.button.bounds, saved.appliedBounds)) {
-                saved.button.bounds = saved.appliedBounds;
-                contentGeometryChanged = YES;
-            }
-            if (!CGPointEqualToPoint(saved.button.center, saved.appliedCenter)) {
-                saved.button.center = saved.appliedCenter;
-                contentGeometryChanged = YES;
-            }
-            if (contentGeometryChanged && !saved.appliedHidden)
-                axs_hg999_relayoutNativeTabButtonContents(saved.button);
-        }
-    }];
+    [UIView performWithoutAnimation:^{ axs_hg999_reconcileTabBarItems(bar, state); }];
 }

@@ -40,30 +40,29 @@ checks = {
         'void axs_hg999_refreshTabBarItems(void)' in items and 'setNeedsLayout' in items,
     '外部开关变化走主队列同一入口': all(s in items for s in
         ['AxsHG999PreferencesChanged', 'NSOperationQueue.mainQueue', 'dispatch_get_main_queue()']),
-    '原生更新前只恢复几何保留hidden，原生content布局完成后合并重排':
-        hooks.count('axs_hg999_restoreTabBarItemGeometry(tabBar);') == 1 and
-        hooks.count('axs_hg999_scheduleTabBarItems(tabBar);') == 1 and 'updateDepth' in hooks,
+    '单一同步提交，无延迟回写': hooks.count('axs_hg999_applyTabBarItems(tabBar);') == 1 and
+        'axs_hg999_scheduleTabBarItems' not in hooks and 'updateDepth' in hooks,
     '无重复SSTabBar布局Hook': len(re.findall(r'^%hook SSTabBar$', allhooks, re.M)) == 1,
-    '重建和更新前归还旧item状态': all(s in hooks for s in
-        ['- (void)setItems:(NSArray *)items {', 'animated:(BOOL)animated {',
-         '- (void)setupTabBarButtons {', '- (void)updateItem:(id)item index:(long long)index {']),
-    '快照使用弱引用并核对模型类型': all(s in items for s in
-        ['weak) UIControl *button', 'weak) UIView *parent', 'hadModel', 'saved.item.type != saved.itemType']),
-    '逐属性条件恢复且不跨父层恢复坐标': all(s in items for s in
-        ['button.superview == saved.parent', 'CGRectEqualToRect(button.bounds, saved.appliedBounds)',
-         'CGPointEqualToPoint(button.center, saved.appliedCenter)', 'button.hidden == saved.appliedHidden']),
-    '保留缩放变换且不写frame': 'button.transform' not in items and
-        not re.search(r'button\.frame\s*=', items) and 'saved.button.center = saved.appliedCenter' in items,
+    '重建和更新前归还横向约束': hooks.count('axs_hg999_prepareTabBarItemsForRebuild(self);\n    %orig;') == 4,
+    '只替换横向约束，不写按钮几何或内部约束':
+        'axs_hg999_isNativeChain(content, buttons, native)' in items and
+        '[NSLayoutConstraint deactivateConstraints:native]' in items and
+        '[NSLayoutConstraint activateConstraints:slots]' in items and
+        not re.search(r'\.(?:frame|bounds|center|transform)\s*=(?!=)|updateLayoutConstraints', items),
     '不删模型不改点击和选页': not re.search(r'(?:setItems:|removeFromSuperview|setSelectedIndex:|tabBarButtonTappedBlock\s*=|selectedViewController\s*=)', items),
-    '布局实际调用已测试生产决策': 'axs_hg999_tabItemSlots(' in items,
-    '扩宽或恢复按钮外框后重算原生内容容器':
-        '[(id<SSTabBarTextButtonLayoutProtocol>)button updateLayoutConstraints];' in items and
-        'respondsToSelector:@selector(updateLayoutConstraints)' in items and
-        items.count('axs_hg999_relayoutNativeTabButtonContents(button);') == 1 and
-        items.count('axs_hg999_relayoutNativeTabButtonContents(saved.button);') == 1 and
-        '- (void)updateLayoutConstraints;' in read('Headers/AxsHG999NativeInterfaces.h'),
+    '布局实际调用已测试生产决策': 'axs_hg999_tabItemSlots(0, 1,' in items and
+        'constraintEqualToAnchor:content.widthAnchor multiplier:widths[i]' in items,
+    '重复布局保留原约束实例，显隐仅在值改变时写入': all(s in items for s in
+        ['axs_hg999_sameButtons(state.buttons, buttons)', '[state.visible isEqualToIndexSet:visible]',
+         '[active indexOfObjectIdenticalTo:c]', 'if (!keep)',
+         'if (!button.hidden) button.hidden = YES;',
+         'if (![nextHidden containsObject:button] && button.hidden) button.hidden = NO;']),
+    '只恢复当前容器仍拥有的旧约束，不覆盖原生新约束':
+        'button.superview == content' in items and
+        '!axs_hg999_horizontalChain(content, state.buttons).count' in items and
+        '[NSLayoutConstraint activateConstraints:state.native]' in items,
     '新模块公共链接集中声明': all(s in private for s in
-        ['axs_hg999_applyTabBarItems', 'axs_hg999_restoreTabBarItems', 'axs_hg999_isTabBarItemHidden']),
+        ['axs_hg999_applyTabBarItems', 'axs_hg999_prepareTabBarItemsForRebuild', 'axs_hg999_isTabBarItemHidden']),
 }
 for name, passed in checks.items():
     print(('PASS' if passed else 'FAIL'), name)

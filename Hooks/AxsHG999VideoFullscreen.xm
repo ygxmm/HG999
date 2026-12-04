@@ -27,36 +27,12 @@ static NSMutableDictionary *axs_hg999_tabBarState(SSTabBar *tabBar) {
     if (!state) {
         state = [@{@"snapshots": [NSMutableArray array],
                    @"updateDepth": @0,
-                   @"itemsApplyScheduled": @NO,
                    @"writingClear": @NO,
                    @"writingNative": @NO} mutableCopy];
         objc_setAssociatedObject(tabBar, &axs_hg999_tabBarStateKey, state,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return state;
-}
-
-// 延迟到父栏和contentView原生布局均完成后统一写显隐/几何；hidden状态始终保持，不闪出隐藏项。
-static void axs_hg999_scheduleTabBarItems(SSTabBar *tabBar) {
-    if (!axs_hg999_isRootTabBar(tabBar)) return;
-    NSMutableDictionary *state = axs_hg999_tabBarState(tabBar);
-    if ([state[@"itemsApplyScheduled"] boolValue]) return;
-    state[@"itemsApplyScheduled"] = @YES;
-    __weak SSTabBar *weakTabBar = tabBar;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        SSTabBar *currentBar = weakTabBar;
-        if (!currentBar) return;
-        NSMutableDictionary *currentState =
-            objc_getAssociatedObject(currentBar, &axs_hg999_tabBarStateKey);
-        if (!currentState) return;
-        currentState[@"itemsApplyScheduled"] = @NO;
-        if (!axs_hg999_isRootTabBar(currentBar)) return;
-        if ([currentState[@"updateDepth"] integerValue] > 0) {
-            axs_hg999_scheduleTabBarItems(currentBar);
-            return;
-        }
-        axs_hg999_applyTabBarItems(currentBar);
-    });
 }
 
 // 精确使用同版已声明的 typed getter；只处理仍由红果持有的直接背景视图。
@@ -187,10 +163,6 @@ static void axs_hg999_beginNativeTabBarUpdate(SSTabBar *tabBar) {
         return;
     }
     NSMutableDictionary *state = axs_hg999_tabBarState(tabBar);
-    if ([state[@"updateDepth"] integerValue] == 0) {
-        // 原生布局前恢复按钮几何但保留 hidden，避免布局事务期间短暂露出被隐藏项。
-        axs_hg999_restoreTabBarItemGeometry(tabBar);
-    }
     axs_hg999_restoreRootTabBarBackgroundViews(tabBar);
     if (!state[@"nativeBackgroundColor"]) {
         axs_hg999_rememberNativeBackgroundColor(tabBar, tabBar.backgroundColor);
@@ -221,8 +193,7 @@ static void axs_hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
         axs_hg999_restoreRootTabBarBackgroundViews(tabBar);
         axs_hg999_writeNativeBackgroundColor(tabBar);
     }
-    // 等原生contentView布局结束后提交，否则按钮将回到两侧的原四槽位；期间hidden保持不变。
-    axs_hg999_scheduleTabBarItems(tabBar);
+    axs_hg999_applyTabBarItems(tabBar);
 }
 
 %hook SSTabBar
@@ -230,24 +201,28 @@ static void axs_hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
 // 原生重建/复用前归还按钮状态，避免旧 hidden 遗留到新的 item。
 - (void)setItems:(NSArray *)items {
     axs_hg999_beginNativeTabBarUpdate(self);
+    axs_hg999_prepareTabBarItemsForRebuild(self);
     %orig;
     axs_hg999_endNativeTabBarUpdate(self);
 }
 
 - (void)setItems:(NSArray *)items animated:(BOOL)animated {
     axs_hg999_beginNativeTabBarUpdate(self);
+    axs_hg999_prepareTabBarItemsForRebuild(self);
     %orig;
     axs_hg999_endNativeTabBarUpdate(self);
 }
 
 - (void)setupTabBarButtons {
     axs_hg999_beginNativeTabBarUpdate(self);
+    axs_hg999_prepareTabBarItemsForRebuild(self);
     %orig;
     axs_hg999_endNativeTabBarUpdate(self);
 }
 
 - (void)updateItem:(id)item index:(long long)index {
     axs_hg999_beginNativeTabBarUpdate(self);
+    axs_hg999_prepareTabBarItemsForRebuild(self);
     %orig;
     axs_hg999_endNativeTabBarUpdate(self);
 }
