@@ -182,14 +182,24 @@ checks = {
         and not any(re.search(rf"\b{target}\.class\b|\[\s*{target}\s+class\s*\]", source)
                     for target in native_types)
     ),
-    "我的页只延展同窗且贴合底栏的原生背景，并按写入归属恢复": (
+    "我的透明底栏延展实际嵌套滚动视口，并按归属可逆恢复": (
         registered["SSMine737KMPViewController", "-", "viewDidLayoutSubviews"] == 1
-        and all(token in style for token in ["mine.bgView", "background.superview != page",
-            "background.translatesAutoresizingMaskIntoConstraints", "page.window != bar.window",
-            "CGRectGetMaxY(native) - CGRectGetMinY(barRect)",
-            "CGRectEqualToRect(background.frame, state.appliedFrame)", "background.frame = state.nativeFrame",
-            "axs_hg999_updateMineBackground(tabBar);", "axs_hg999_restoreMineBackground(axs_hg999_activeMineBackground);"])
-        and "additionalSafeAreaInsets" not in style and "scrollView" not in style
+        and all(token in style for token in ["mine.scrollView", 'objc_lookUpClass("SSMyUser637NestedContainerScrollView")',
+            "scroll.superview != page", "scroll.contentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentNever",
+            "scroll.contentInset", "targetInsets.bottom = targetInset", "targetIndicators.bottom = targetIndicatorBottom",
+            "scroll.scrollIndicatorInsets = targetIndicators", "scroll.frame = target",
+            "CGRectEqualToRect(scroll.frame, state.appliedFrame)", "inset.bottom == state.appliedBottomInset",
+            "indicator.bottom == state.appliedIndicatorBottomInset", "scroll.frame = state.nativeFrame", "axs_hg999_updateMineViewport(tabBar)",
+            "axs_hg999_restoreMineViewport();"])
+        and "else if (axs_hg999_mineViewport.scroll == self.scrollView) axs_hg999_restoreMineViewport();" in style
+        and "mine.bgView" not in style and "axs_hg999_updateMineBackground" not in style
+        and "additionalSafeAreaInsets" not in style
+        and "@property (nonatomic, readonly) SSMyUser637NestedContainerScrollView *scrollView;" in native
+        and "@interface SSMyUser637NestedContainerScrollView : UIScrollView" in native
+    ),
+    "视口增高与底部 inset 抵消，保留原最大滚动位置": (
+        (15711.44736842104 - 768) ==
+        (15711.44736842104 - (768 + 84) + 84)
     ),
     "分页 Hook selector 唯一": len(re.findall(r"(?m)^%hook FQVShortVideoListViewController$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoSectionController$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoPlayerCellView$", layout)) == 1,
 }

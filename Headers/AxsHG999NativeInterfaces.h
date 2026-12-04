@@ -48,8 +48,11 @@
 @property (nonatomic, assign) BOOL shouldShowBottomCorner;
 @end
 
+@interface SSMyUser637NestedContainerScrollView : UIScrollView
+@end
+
 @interface SSMine737KMPViewController : FQReaderSaaSBaseViewController
-@property (nonatomic, readonly) UIView *bgView;
+@property (nonatomic, readonly) SSMyUser637NestedContainerScrollView *scrollView;
 @end
 
 // 根导航及标签栏

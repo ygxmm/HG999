@@ -21,73 +21,105 @@ static BOOL axs_hg999_shouldClearRootTabBar(SSTabBar *tabBar) {
            axs_hg999_isTabBarBackgroundTransparent();
 }
 
-@interface AxsHG999MineBackgroundState : NSObject
-@property (nonatomic, weak) UIView *background;
+@interface AxsHG999MineViewportState : NSObject
+@property (nonatomic, weak) UIScrollView *scroll;
 @property (nonatomic, weak) UIView *parent;
 @property (nonatomic, assign) CGRect nativeFrame;
 @property (nonatomic, assign) CGRect appliedFrame;
-@end
-@implementation AxsHG999MineBackgroundState
+@property (nonatomic, assign) CGFloat nativeBottomInset;
+@property (nonatomic, assign) CGFloat appliedBottomInset;
+@property (nonatomic, assign) CGFloat nativeIndicatorBottomInset;
+@property (nonatomic, assign) CGFloat appliedIndicatorBottomInset;
+
 @end
 
-static char axs_hg999_mineBackgroundKey;
-static __weak SSMine737KMPViewController *axs_hg999_activeMineBackground;
+static AxsHG999MineViewportState *axs_hg999_mineViewport;
 
-static void axs_hg999_restoreMineBackground(SSMine737KMPViewController *controller) {
-    if (!controller) return;
-    AxsHG999MineBackgroundState *state = objc_getAssociatedObject(controller, &axs_hg999_mineBackgroundKey);
-    UIView *background = state.background;
-    objc_setAssociatedObject(controller, &axs_hg999_mineBackgroundKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (background && state.parent && background.superview == state.parent &&
-        CGRectEqualToRect(background.frame, state.appliedFrame)) {
-        [UIView performWithoutAnimation:^{ background.frame = state.nativeFrame; }];
-    }
+static void axs_hg999_restoreMineViewport(void) {
+    AxsHG999MineViewportState *state = axs_hg999_mineViewport;
+    axs_hg999_mineViewport = nil;
+    UIScrollView *scroll = state.scroll;
+    if (!scroll || !state.parent || scroll.superview != state.parent) return;
+    [UIView performWithoutAnimation:^{
+        if (CGRectEqualToRect(scroll.frame, state.appliedFrame)) scroll.frame = state.nativeFrame;
+        UIEdgeInsets inset = scroll.contentInset;
+        if (inset.bottom == state.appliedBottomInset && inset.bottom != state.nativeBottomInset) {
+            inset.bottom = state.nativeBottomInset;
+            scroll.contentInset = inset;
+        }
+        UIEdgeInsets indicator = scroll.scrollIndicatorInsets;
+        if (indicator.bottom == state.appliedIndicatorBottomInset && indicator.bottom != state.nativeIndicatorBottomInset) {
+            indicator.bottom = state.nativeIndicatorBottomInset;
+            scroll.scrollIndicatorInsets = indicator;
+        }
+    }];
 }
 
-static void axs_hg999_updateMineBackground(SSTabBar *bar) {
-    if (!axs_hg999_isRootTabBar(bar)) return;
+static void axs_hg999_updateMineViewport(SSTabBar *bar) {
     UIViewController *selected = axs_hg999_rootTabBarController().selectedViewController;
     Class mineClass = objc_lookUpClass("SSMine737KMPViewController");
     SSMine737KMPViewController *mine = mineClass && [selected isKindOfClass:mineClass] &&
         axs_hg999_shouldClearRootTabBar(bar) && bar.window && !bar.hidden && bar.alpha > 0.01
         ? (SSMine737KMPViewController *)selected : nil;
-    if (axs_hg999_activeMineBackground != mine) {
-        axs_hg999_restoreMineBackground(axs_hg999_activeMineBackground);
-        axs_hg999_activeMineBackground = mine;
-    }
-    if (!mine) return;
     UIView *page = mine.viewIfLoaded;
-    UIView *background = [mine respondsToSelector:@selector(bgView)] ? mine.bgView : nil;
-    AxsHG999MineBackgroundState *state = objc_getAssociatedObject(mine, &axs_hg999_mineBackgroundKey);
-    if (state && (state.background != background || state.parent != page)) {
-        axs_hg999_restoreMineBackground(mine);
+    UIScrollView *scroll = [mine respondsToSelector:@selector(scrollView)] ? mine.scrollView : nil;
+    AxsHG999MineViewportState *state = axs_hg999_mineViewport;
+    if (state && (state.scroll != scroll || state.parent != page)) {
+        axs_hg999_restoreMineViewport();
         state = nil;
     }
-    if (!page || page.window != bar.window || background.superview != page || background.hidden ||
-        !background.translatesAutoresizingMaskIntoConstraints || background.subviews.count ||
-        !CGAffineTransformIsIdentity(background.transform)) {
-        axs_hg999_restoreMineBackground(mine);
+    Class scrollClass = objc_lookUpClass("SSMyUser637NestedContainerScrollView");
+    if (!page || page.window != bar.window || !scrollClass || ![scroll isKindOfClass:scrollClass] ||
+        scroll.superview != page || scroll.hidden || !scroll.clipsToBounds ||
+        !scroll.translatesAutoresizingMaskIntoConstraints ||
+        scroll.contentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentNever ||
+        !CGAffineTransformIsIdentity(scroll.transform)) {
+        axs_hg999_restoreMineViewport();
         return;
     }
-    CGRect native = state && CGRectEqualToRect(background.frame, state.appliedFrame) ? state.nativeFrame : background.frame;
+    CGRect native = state && CGRectEqualToRect(scroll.frame, state.appliedFrame) ? state.nativeFrame : scroll.frame;
     CGRect barRect = [bar convertRect:bar.bounds toView:page];
-    // Extend only the measured full-width backdrop ending at the top of the root bar.
     CGFloat bottom = MIN(CGRectGetMaxY(barRect), CGRectGetMaxY(page.bounds));
-    if (fabs(CGRectGetMinX(native) - CGRectGetMinX(barRect)) > 0.5 ||
-        fabs(CGRectGetWidth(native) - CGRectGetWidth(barRect)) > 0.5 ||
-        fabs(CGRectGetMaxY(native) - CGRectGetMinY(barRect)) > 0.5 || bottom <= CGRectGetMaxY(native)) {
-        axs_hg999_restoreMineBackground(mine);
+    CGFloat overlap = bottom - CGRectGetMaxY(native);
+    if (fabs(native.origin.x - barRect.origin.x) > 0.5 ||
+        fabs(native.size.width - barRect.size.width) > 0.5 ||
+        fabs(CGRectGetMaxY(native) - CGRectGetMinY(barRect)) > 0.5 || overlap <= 0.5) {
+        axs_hg999_restoreMineViewport();
         return;
     }
     CGRect target = native;
-    target.size.height = bottom - CGRectGetMinY(native);
-    if (!state) state = [AxsHG999MineBackgroundState new];
-    state.background = background;
+    target.size.height += overlap;
+    UIEdgeInsets inset = scroll.contentInset;
+    CGFloat nativeInset = state && inset.bottom == state.appliedBottomInset ? state.nativeBottomInset : inset.bottom;
+    UIEdgeInsets indicator = scroll.scrollIndicatorInsets;
+    CGFloat nativeIndicatorBottom = state && indicator.bottom == state.appliedIndicatorBottomInset
+        ? state.nativeIndicatorBottomInset : indicator.bottom;
+    CGFloat targetIndicatorBottom = nativeIndicatorBottom + overlap;
+    // Keep the native end-of-list and scrollbar limits while drawing behind the bar.
+    CGFloat targetInset = nativeInset + overlap;
+    if (!state) state = [AxsHG999MineViewportState new];
+    state.scroll = scroll;
     state.parent = page;
     state.nativeFrame = native;
     state.appliedFrame = target;
-    objc_setAssociatedObject(mine, &axs_hg999_mineBackgroundKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (!CGRectEqualToRect(background.frame, target)) [UIView performWithoutAnimation:^{ background.frame = target; }];
+    state.nativeBottomInset = nativeInset;
+    state.appliedBottomInset = targetInset;
+    state.nativeIndicatorBottomInset = nativeIndicatorBottom;
+    state.appliedIndicatorBottomInset = targetIndicatorBottom;
+    axs_hg999_mineViewport = state;
+    [UIView performWithoutAnimation:^{
+        if (inset.bottom != targetInset) {
+            UIEdgeInsets targetInsets = inset;
+            targetInsets.bottom = targetInset;
+            scroll.contentInset = targetInsets;
+        }
+        if (indicator.bottom != targetIndicatorBottom) {
+            UIEdgeInsets targetIndicators = indicator;
+            targetIndicators.bottom = targetIndicatorBottom;
+            scroll.scrollIndicatorInsets = targetIndicators;
+        }
+        if (!CGRectEqualToRect(scroll.frame, target)) scroll.frame = target;
+    }];
 }
 
 static char axs_hg999_tabBarStateKey;
@@ -264,7 +296,7 @@ static void axs_hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
         axs_hg999_writeNativeBackgroundColor(tabBar);
     }
     axs_hg999_applyTabBarItems(tabBar);
-    axs_hg999_updateMineBackground(tabBar);
+    if (axs_hg999_isRootTabBar(tabBar)) axs_hg999_updateMineViewport(tabBar);
 }
 
 %hook SSTabBar
@@ -347,8 +379,8 @@ static void axs_hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
 - (void)viewDidLayoutSubviews {
     %orig;
     SSTabBarController *root = axs_hg999_rootTabBarController();
-    if (root.selectedViewController == self) axs_hg999_updateMineBackground(root.customTabBar);
-    else axs_hg999_restoreMineBackground(self);
+    if (root.selectedViewController == self) axs_hg999_updateMineViewport(root.customTabBar);
+    else if (axs_hg999_mineViewport.scroll == self.scrollView) axs_hg999_restoreMineViewport();
 }
 
 %end
