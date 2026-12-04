@@ -187,7 +187,7 @@ checks = {
         and all(token in style for token in ["mine.scrollView", 'objc_lookUpClass("SSMyUser637NestedContainerScrollView")',
             "scroll.superview != page", "scroll.contentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentNever",
             "scroll.contentInset", "targetInsets.bottom = targetInset", "targetIndicators.bottom = targetIndicatorBottom",
-            "scroll.scrollIndicatorInsets = targetIndicators", "scroll.frame = target",
+            "scroll.verticalScrollIndicatorInsets = targetIndicators", "scroll.frame = target",
             "CGRectEqualToRect(scroll.frame, state.appliedFrame)", "inset.bottom == state.appliedBottomInset",
             "indicator.bottom == state.appliedIndicatorBottomInset", "scroll.frame = state.nativeFrame", "axs_hg999_updateMineViewport(tabBar)",
             "axs_hg999_restoreMineViewport();"])

@@ -47,10 +47,10 @@ static void axs_hg999_restoreMineViewport(void) {
             inset.bottom = state.nativeBottomInset;
             scroll.contentInset = inset;
         }
-        UIEdgeInsets indicator = scroll.scrollIndicatorInsets;
+        UIEdgeInsets indicator = scroll.verticalScrollIndicatorInsets;
         if (indicator.bottom == state.appliedIndicatorBottomInset && indicator.bottom != state.nativeIndicatorBottomInset) {
             indicator.bottom = state.nativeIndicatorBottomInset;
-            scroll.scrollIndicatorInsets = indicator;
+            scroll.verticalScrollIndicatorInsets = indicator;
         }
     }];
 }
@@ -91,7 +91,7 @@ static void axs_hg999_updateMineViewport(SSTabBar *bar) {
     target.size.height += overlap;
     UIEdgeInsets inset = scroll.contentInset;
     CGFloat nativeInset = state && inset.bottom == state.appliedBottomInset ? state.nativeBottomInset : inset.bottom;
-    UIEdgeInsets indicator = scroll.scrollIndicatorInsets;
+    UIEdgeInsets indicator = scroll.verticalScrollIndicatorInsets;
     CGFloat nativeIndicatorBottom = state && indicator.bottom == state.appliedIndicatorBottomInset
         ? state.nativeIndicatorBottomInset : indicator.bottom;
     CGFloat targetIndicatorBottom = nativeIndicatorBottom + overlap;
@@ -116,7 +116,7 @@ static void axs_hg999_updateMineViewport(SSTabBar *bar) {
         if (indicator.bottom != targetIndicatorBottom) {
             UIEdgeInsets targetIndicators = indicator;
             targetIndicators.bottom = targetIndicatorBottom;
-            scroll.scrollIndicatorInsets = targetIndicators;
+            scroll.verticalScrollIndicatorInsets = targetIndicators;
         }
         if (!CGRectEqualToRect(scroll.frame, target)) scroll.frame = target;
     }];
