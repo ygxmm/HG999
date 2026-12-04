@@ -70,7 +70,11 @@ BOOL axs_hg999_canChangeTopBarItem(NSInteger type) {
 }
 
 static void axs_hg999_requestTopBarLayout(void) {
-    [axs_hg999_homeForTopBar().simpleTabView setNeedsLayout];
+    SSHGBookStoreCategoryTitleView *title = axs_hg999_homeForTopBar().simpleTabView;
+    [title setNeedsLayout];
+    // Settings can obscure the home page: do not leave the new plan pending until a
+    // later incidental scroll/layout. The same layoutSubviews coordinator commits it.
+    [title layoutIfNeeded];
 }
 
 BOOL axs_hg999_setTopBarItemHidden(NSInteger type, BOOL hidden) {
@@ -90,6 +94,7 @@ BOOL axs_hg999_setTopBarItemHidden(NSInteger type, BOOL hidden) {
 @property (nonatomic, assign) CGFloat minimumWidth;
 @property (nonatomic, assign) CGPoint nativeOffset;
 @property (nonatomic, assign) long long nativeIndex;
+@property (nonatomic, assign) CGSize committedBoundsSize;
 @property (nonatomic, strong) NSHashTable<UIView *> *maskedIndicators;
 - (CGRect)axs_hg999_frameAtIndex:(NSUInteger)index;
 @end
@@ -199,7 +204,28 @@ static AxsHG999TopBarPlan axs_hg999_homeTopBarPlan(SSHGBookStoreCategoryTitleVie
     return plan;
 }
 
-
+// The native category view may lay out/reuse a cell after our previous commit.
+// An unchanged preference mask does not prove that the displayed cells still match it.
+static BOOL axs_hg999_topBarCellsNeedCommit(AxsHG999TopBarLayout *layout) {
+    UICollectionView *collection = layout.collectionView;
+    if (!CGSizeEqualToSize(layout.committedBoundsSize, collection.bounds.size)) return YES;
+    if (collection.window && layout.plan.visible && !collection.visibleCells.count) return YES;
+    for (UICollectionViewCell *cell in collection.visibleCells) {
+        NSIndexPath *path = [collection indexPathForCell:cell];
+        if (!path || path.section != 0 || (NSUInteger)path.item >= layout.plan.count) return YES;
+        if (axs_hg999_topBarHidden(layout.plan, (NSUInteger)path.item)) {
+            if (!cell.hidden) return YES;
+            continue;
+        }
+        CGRect expected = [layout axs_hg999_frameAtIndex:(NSUInteger)path.item];
+        CGRect actual = cell.frame;
+        if (cell.hidden || fabs(actual.origin.x - expected.origin.x) > 0.5 ||
+            fabs(actual.origin.y - expected.origin.y) > 0.5 ||
+            fabs(actual.size.width - expected.size.width) > 0.5 ||
+            fabs(actual.size.height - expected.size.height) > 0.5) return YES;
+    }
+    return NO;
+}
 
 static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
     static BOOL updating;
@@ -214,7 +240,7 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
     AxsHG999TopBarPlan next = axs_hg999_homeTopBarPlan(title, &minimum);
     if (!owned && !next.hidden) return;
     if (owned && next.hidden && next.count == owned.plan.count && next.hidden == owned.plan.hidden &&
-        minimum == owned.minimumWidth) {
+        minimum == owned.minimumWidth && !axs_hg999_topBarCellsNeedCommit(owned)) {
         axs_hg999_updateTopBarIndicators(title);
         return;
     }
@@ -225,6 +251,9 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
         if (!next.hidden) {
             axs_hg999_restoreTopBarIndicators(owned);
             [collection setCollectionViewLayout:native animated:NO];
+            [title refreshState];
+            [collection reloadData];
+            [native invalidateLayout];
             [collection layoutIfNeeded];
             long long index = title.selectedIndex;
             if (index == owned.nativeIndex) collection.contentOffset = owned.nativeOffset;
@@ -245,11 +274,15 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
             layout.plan = next;
             layout.minimumWidth = minimum;
             if (!owned) [collection setCollectionViewLayout:layout animated:NO];
-            else [layout invalidateLayout];
+            // Refresh native cell state before committing the new visible-item geometry.
+            // Invalidating a flow layout alone can leave old reused/hidden cells on screen.
+            [title refreshState];
+            [collection reloadData];
+            [layout invalidateLayout];
             collection.contentOffset = CGPointZero;
             [collection layoutIfNeeded];
+            layout.committedBoundsSize = collection.bounds.size;
         }
-        [title refreshState];
         axs_hg999_updateTopBarIndicators(title);
     }];
     updating = NO;
@@ -276,6 +309,7 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
 
 - (void)refreshState {
     %orig;
+    axs_hg999_applyTopBarLayout(self);
     axs_hg999_updateTopBarIndicators(self);
 }
 
