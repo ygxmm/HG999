@@ -167,7 +167,7 @@ checks = {
     ]) and "FQVShortVideoVPlayerControlView" not in mute and "SSShortVideoOutterSeriesInfoView" not in mute,
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
     "全部具体 Hook 类和 selector 只有一个注册位置": (
-        len(hooks) == len(scoped_classes) == 24 and sum(registered.values()) == 52
+        len(hooks) == len(scoped_classes) == 25 and sum(registered.values()) == 53
         and all(n == 1 for n in registered.values())
         and not any(c.startswith("UI") for c in scoped_classes)
     ),
@@ -181,6 +181,15 @@ checks = {
         and not re.search(r"\bobjc_msgSend\b|NSSelectorFromString\s*\(|NSStringFromClass\s*\(|(?<!\w)valueForKey\s*:", source)
         and not any(re.search(rf"\b{target}\.class\b|\[\s*{target}\s+class\s*\]", source)
                     for target in native_types)
+    ),
+    "我的页只延展同窗且贴合底栏的原生背景，并按写入归属恢复": (
+        registered["SSMine737KMPViewController", "-", "viewDidLayoutSubviews"] == 1
+        and all(token in style for token in ["mine.bgView", "background.superview != page",
+            "background.translatesAutoresizingMaskIntoConstraints", "page.window != bar.window",
+            "CGRectGetMaxY(native) - CGRectGetMinY(barRect)",
+            "CGRectEqualToRect(background.frame, state.appliedFrame)", "background.frame = state.nativeFrame",
+            "axs_hg999_updateMineBackground(tabBar);", "axs_hg999_restoreMineBackground(axs_hg999_activeMineBackground);"])
+        and "additionalSafeAreaInsets" not in style and "scrollView" not in style
     ),
     "分页 Hook selector 唯一": len(re.findall(r"(?m)^%hook FQVShortVideoListViewController$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoSectionController$", layout)) == 1 and len(re.findall(r"(?m)^%hook FQVShortVideoPlayerCellView$", layout)) == 1,
 }

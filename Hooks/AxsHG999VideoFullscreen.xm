@@ -1,6 +1,7 @@
 #import <objc/runtime.h>
 
 #import "AxsHG999Private.h"
+#import <math.h>
 
 // 根栏解析由集中原生接口头提供；不重复查找或链接红果私有类。
 
@@ -18,6 +19,75 @@ static BOOL axs_hg999_shouldClearRootTabBar(SSTabBar *tabBar) {
     return axs_hg999_isRootTabBar(tabBar) &&
            [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
            axs_hg999_isTabBarBackgroundTransparent();
+}
+
+@interface AxsHG999MineBackgroundState : NSObject
+@property (nonatomic, weak) UIView *background;
+@property (nonatomic, weak) UIView *parent;
+@property (nonatomic, assign) CGRect nativeFrame;
+@property (nonatomic, assign) CGRect appliedFrame;
+@end
+@implementation AxsHG999MineBackgroundState
+@end
+
+static char axs_hg999_mineBackgroundKey;
+static __weak SSMine737KMPViewController *axs_hg999_activeMineBackground;
+
+static void axs_hg999_restoreMineBackground(SSMine737KMPViewController *controller) {
+    if (!controller) return;
+    AxsHG999MineBackgroundState *state = objc_getAssociatedObject(controller, &axs_hg999_mineBackgroundKey);
+    UIView *background = state.background;
+    objc_setAssociatedObject(controller, &axs_hg999_mineBackgroundKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (background && state.parent && background.superview == state.parent &&
+        CGRectEqualToRect(background.frame, state.appliedFrame)) {
+        [UIView performWithoutAnimation:^{ background.frame = state.nativeFrame; }];
+    }
+}
+
+static void axs_hg999_updateMineBackground(SSTabBar *bar) {
+    if (!axs_hg999_isRootTabBar(bar)) return;
+    UIViewController *selected = axs_hg999_rootTabBarController().selectedViewController;
+    Class mineClass = objc_lookUpClass("SSMine737KMPViewController");
+    SSMine737KMPViewController *mine = mineClass && [selected isKindOfClass:mineClass] &&
+        axs_hg999_shouldClearRootTabBar(bar) && bar.window && !bar.hidden && bar.alpha > 0.01
+        ? (SSMine737KMPViewController *)selected : nil;
+    if (axs_hg999_activeMineBackground != mine) {
+        axs_hg999_restoreMineBackground(axs_hg999_activeMineBackground);
+        axs_hg999_activeMineBackground = mine;
+    }
+    if (!mine) return;
+    UIView *page = mine.viewIfLoaded;
+    UIView *background = [mine respondsToSelector:@selector(bgView)] ? mine.bgView : nil;
+    AxsHG999MineBackgroundState *state = objc_getAssociatedObject(mine, &axs_hg999_mineBackgroundKey);
+    if (state && (state.background != background || state.parent != page)) {
+        axs_hg999_restoreMineBackground(mine);
+        state = nil;
+    }
+    if (!page || page.window != bar.window || background.superview != page || background.hidden ||
+        !background.translatesAutoresizingMaskIntoConstraints || background.subviews.count ||
+        !CGAffineTransformIsIdentity(background.transform)) {
+        axs_hg999_restoreMineBackground(mine);
+        return;
+    }
+    CGRect native = state && CGRectEqualToRect(background.frame, state.appliedFrame) ? state.nativeFrame : background.frame;
+    CGRect barRect = [bar convertRect:bar.bounds toView:page];
+    // Extend only the measured full-width backdrop ending at the top of the root bar.
+    CGFloat bottom = MIN(CGRectGetMaxY(barRect), CGRectGetMaxY(page.bounds));
+    if (fabs(CGRectGetMinX(native) - CGRectGetMinX(barRect)) > 0.5 ||
+        fabs(CGRectGetWidth(native) - CGRectGetWidth(barRect)) > 0.5 ||
+        fabs(CGRectGetMaxY(native) - CGRectGetMinY(barRect)) > 0.5 || bottom <= CGRectGetMaxY(native)) {
+        axs_hg999_restoreMineBackground(mine);
+        return;
+    }
+    CGRect target = native;
+    target.size.height = bottom - CGRectGetMinY(native);
+    if (!state) state = [AxsHG999MineBackgroundState new];
+    state.background = background;
+    state.parent = page;
+    state.nativeFrame = native;
+    state.appliedFrame = target;
+    objc_setAssociatedObject(mine, &axs_hg999_mineBackgroundKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!CGRectEqualToRect(background.frame, target)) [UIView performWithoutAnimation:^{ background.frame = target; }];
 }
 
 static char axs_hg999_tabBarStateKey;
@@ -194,6 +264,7 @@ static void axs_hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
         axs_hg999_writeNativeBackgroundColor(tabBar);
     }
     axs_hg999_applyTabBarItems(tabBar);
+    axs_hg999_updateMineBackground(tabBar);
 }
 
 %hook SSTabBar
@@ -267,6 +338,17 @@ static void axs_hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
     axs_hg999_beginNativeTabBarUpdate(self);
     %orig;
     axs_hg999_endNativeTabBarUpdate(self);
+}
+
+%end
+
+%hook SSMine737KMPViewController
+
+- (void)viewDidLayoutSubviews {
+    %orig;
+    SSTabBarController *root = axs_hg999_rootTabBarController();
+    if (root.selectedViewController == self) axs_hg999_updateMineBackground(root.customTabBar);
+    else axs_hg999_restoreMineBackground(self);
 }
 
 %end

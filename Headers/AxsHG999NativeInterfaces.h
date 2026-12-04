@@ -48,6 +48,10 @@
 @property (nonatomic, assign) BOOL shouldShowBottomCorner;
 @end
 
+@interface SSMine737KMPViewController : FQReaderSaaSBaseViewController
+@property (nonatomic, readonly) UIView *bgView;
+@end
+
 // 根导航及标签栏
 @interface SSTabBarAppearanceStyle : NSObject
 @property (nonatomic, assign) double ratio;
