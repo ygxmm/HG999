@@ -22,10 +22,14 @@ static BOOL axs_hg999_shouldClearRootTabBar(SSTabBar *tabBar) {
 }
 
 @interface AxsHG999MineViewportState : NSObject
-@property (nonatomic, weak) UIScrollView *scroll;
+@property (nonatomic, weak) SSMyUser637NestedContainerScrollView *scroll;
 @property (nonatomic, weak) UIView *parent;
+@property (nonatomic, weak) SSMyUser637TabsView *tabs;
+@property (nonatomic, weak) UIView *tabsParent;
 @property (nonatomic, assign) CGRect nativeFrame;
 @property (nonatomic, assign) CGRect appliedFrame;
+@property (nonatomic, assign) CGRect nativeTabsFrame;
+@property (nonatomic, assign) CGRect appliedTabsFrame;
 @property (nonatomic, assign) CGFloat nativeBottomInset;
 @property (nonatomic, assign) CGFloat appliedBottomInset;
 @property (nonatomic, assign) CGFloat nativeIndicatorBottomInset;
@@ -39,10 +43,25 @@ static AxsHG999MineViewportState *axs_hg999_mineViewport;
 static void axs_hg999_restoreMineViewport(void) {
     AxsHG999MineViewportState *state = axs_hg999_mineViewport;
     axs_hg999_mineViewport = nil;
-    UIScrollView *scroll = state.scroll;
+    SSMyUser637NestedContainerScrollView *scroll = state.scroll;
     if (!scroll || !state.parent || scroll.superview != state.parent) return;
     [UIView performWithoutAnimation:^{
-        if (CGRectEqualToRect(scroll.frame, state.appliedFrame)) scroll.frame = state.nativeFrame;
+        SSMyUser637TabsView *tabs = state.tabs;
+        if (tabs && state.tabsParent && tabs.superview == state.tabsParent &&
+            fabs(tabs.frame.size.height - state.appliedTabsFrame.size.height) <= 0.5) {
+            CGRect frame = tabs.frame;
+            frame.size.height = state.nativeTabsFrame.size.height;
+            if (!CGRectEqualToRect(tabs.frame, frame)) {
+                tabs.frame = frame;
+                [tabs setNeedsLayout];
+                [tabs layoutIfNeeded];
+            }
+        }
+        if (fabs(scroll.frame.size.height - state.appliedFrame.size.height) <= 0.5) {
+            CGRect frame = scroll.frame;
+            frame.size.height = state.nativeFrame.size.height;
+            if (!CGRectEqualToRect(scroll.frame, frame)) scroll.frame = frame;
+        }
         UIEdgeInsets inset = scroll.contentInset;
         if (inset.bottom == state.appliedBottomInset && inset.bottom != state.nativeBottomInset) {
             inset.bottom = state.nativeBottomInset;
@@ -63,46 +82,82 @@ static void axs_hg999_updateMineViewport(SSTabBar *bar) {
         axs_hg999_shouldClearRootTabBar(bar) && bar.window && !bar.hidden && bar.alpha > 0.01
         ? (SSMine737KMPViewController *)selected : nil;
     UIView *page = mine.viewIfLoaded;
-    UIScrollView *scroll = [mine respondsToSelector:@selector(scrollView)] ? mine.scrollView : nil;
+    SSMyUser637NestedContainerScrollView *scroll = [mine respondsToSelector:@selector(scrollView)] ? mine.scrollView : nil;
+    SSMyUser637TabsView *tabs = [mine respondsToSelector:@selector(bottomView)] ? mine.bottomView : nil;
     AxsHG999MineViewportState *state = axs_hg999_mineViewport;
-    if (state && (state.scroll != scroll || state.parent != page)) {
+    if (state && (state.scroll != scroll || state.parent != page || state.tabs != tabs ||
+                  state.tabsParent != tabs.superview)) {
         axs_hg999_restoreMineViewport();
         state = nil;
     }
     Class scrollClass = objc_lookUpClass("SSMyUser637NestedContainerScrollView");
+    Class tabsClass = objc_lookUpClass("SSMyUser637TabsView");
     if (!page || page.window != bar.window || !scrollClass || ![scroll isKindOfClass:scrollClass] ||
         scroll.superview != page || scroll.hidden || !scroll.clipsToBounds ||
         !scroll.translatesAutoresizingMaskIntoConstraints ||
         scroll.contentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentNever ||
-        !CGAffineTransformIsIdentity(scroll.transform)) {
+        !CGAffineTransformIsIdentity(scroll.transform) || !tabsClass || ![tabs isKindOfClass:tabsClass] ||
+        tabs.superview != scroll.contentView || tabs.window != bar.window || tabs.hidden ||
+        !CGAffineTransformIsIdentity(tabs.transform)) {
         axs_hg999_restoreMineViewport();
         return;
     }
-    CGRect native = state && CGRectEqualToRect(scroll.frame, state.appliedFrame) ? state.nativeFrame : scroll.frame;
     CGRect barRect = [bar convertRect:bar.bounds toView:page];
     CGFloat bottom = MIN(CGRectGetMaxY(barRect), CGRectGetMaxY(page.bounds));
+
+    CGRect native = scroll.frame;
+    if (state && state.scroll == scroll && state.parent == page &&
+        fabs(scroll.frame.size.height - state.appliedFrame.size.height) <= 0.5) {
+        native.size.height = state.nativeFrame.size.height;
+    }
     CGFloat overlap = bottom - CGRectGetMaxY(native);
-    if (fabs(native.origin.x - barRect.origin.x) > 0.5 ||
-        fabs(native.size.width - barRect.size.width) > 0.5 ||
-        fabs(CGRectGetMaxY(native) - CGRectGetMinY(barRect)) > 0.5 || overlap <= 0.5) {
+    CGRect target = native;
+    if (fabs(native.origin.x - barRect.origin.x) <= 0.5 &&
+        fabs(native.size.width - barRect.size.width) <= 0.5 &&
+        fabs(CGRectGetMaxY(native) - CGRectGetMinY(barRect)) <= 0.5 && overlap > 0.5) {
+        target.size.height += overlap;
+    } else if (fabs(CGRectGetMaxY(native) - bottom) > 0.5 ||
+               fabs(native.origin.x - barRect.origin.x) > 0.5 ||
+               fabs(native.size.width - barRect.size.width) > 0.5) {
         axs_hg999_restoreMineViewport();
         return;
+    } else {
+        overlap = 0.0;
     }
-    CGRect target = native;
-    target.size.height += overlap;
+
+    CGRect nativeTabsFrame = tabs.frame;
+    if (state && state.tabs == tabs && state.tabsParent == tabs.superview &&
+        fabs(tabs.frame.size.height - state.appliedTabsFrame.size.height) <= 0.5) {
+        nativeTabsFrame.size.height = state.nativeTabsFrame.size.height;
+    }
+    CGRect nativeTabsRect = [tabs convertRect:CGRectMake(0, 0, nativeTabsFrame.size.width,
+                                                           nativeTabsFrame.size.height) toView:page];
+    CGFloat tabsOverlap = bottom - CGRectGetMaxY(nativeTabsRect);
+    CGRect targetTabsFrame = nativeTabsFrame;
+    if (fabs(nativeTabsRect.origin.x - barRect.origin.x) <= 0.5 &&
+        fabs(nativeTabsRect.size.width - barRect.size.width) <= 0.5 &&
+        CGRectGetMinY(nativeTabsRect) < CGRectGetMinY(barRect) && tabsOverlap > 0.5) {
+        targetTabsFrame.size.height += tabsOverlap;
+    }
+
     UIEdgeInsets inset = scroll.contentInset;
     CGFloat nativeInset = state && inset.bottom == state.appliedBottomInset ? state.nativeBottomInset : inset.bottom;
     UIEdgeInsets indicator = scroll.verticalScrollIndicatorInsets;
     CGFloat nativeIndicatorBottom = state && indicator.bottom == state.appliedIndicatorBottomInset
         ? state.nativeIndicatorBottomInset : indicator.bottom;
+    // Scroll container already at full height only extends tabsView; keep its native bottom insets.
     CGFloat targetIndicatorBottom = nativeIndicatorBottom + overlap;
     // Keep the native end-of-list and scrollbar limits while drawing behind the bar.
     CGFloat targetInset = nativeInset + overlap;
     if (!state) state = [AxsHG999MineViewportState new];
     state.scroll = scroll;
     state.parent = page;
+    state.tabs = tabs;
+    state.tabsParent = tabs.superview;
     state.nativeFrame = native;
     state.appliedFrame = target;
+    state.nativeTabsFrame = nativeTabsFrame;
+    state.appliedTabsFrame = targetTabsFrame;
     state.nativeBottomInset = nativeInset;
     state.appliedBottomInset = targetInset;
     state.nativeIndicatorBottomInset = nativeIndicatorBottom;
@@ -120,6 +175,11 @@ static void axs_hg999_updateMineViewport(SSTabBar *bar) {
             scroll.verticalScrollIndicatorInsets = targetIndicators;
         }
         if (!CGRectEqualToRect(scroll.frame, target)) scroll.frame = target;
+        if (!CGRectEqualToRect(tabs.frame, targetTabsFrame)) {
+            tabs.frame = targetTabsFrame;
+            [tabs setNeedsLayout];
+            [tabs layoutIfNeeded];
+        }
     }];
 }
 
@@ -371,6 +431,22 @@ static void axs_hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
     axs_hg999_beginNativeTabBarUpdate(self);
     %orig;
     axs_hg999_endNativeTabBarUpdate(self);
+}
+
+%end
+
+%hook SSMyUser637NestedContainerScrollView
+
+- (void)layoutSubviews {
+    %orig;
+    SSTabBarController *root = axs_hg999_rootTabBarController();
+    UIViewController *selected = root.selectedViewController;
+    Class mineClass = objc_lookUpClass("SSMine737KMPViewController");
+    SSMine737KMPViewController *mine = mineClass && [selected isKindOfClass:mineClass]
+        ? (SSMine737KMPViewController *)selected : nil;
+    if (mine.scrollView == self && axs_hg999_isRootTabBar(root.customTabBar)) {
+        axs_hg999_updateMineViewport(root.customTabBar);
+    }
 }
 
 %end

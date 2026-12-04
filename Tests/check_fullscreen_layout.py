@@ -167,7 +167,7 @@ checks = {
     ]) and "FQVShortVideoVPlayerControlView" not in mute and "SSShortVideoOutterSeriesInfoView" not in mute,
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
     "全部具体 Hook 类和 selector 只有一个注册位置": (
-        len(hooks) == len(scoped_classes) == 25 and sum(registered.values()) == 53
+        len(hooks) == len(scoped_classes) == 26 and sum(registered.values()) == 54
         and all(n == 1 for n in registered.values())
         and not any(c.startswith("UI") for c in scoped_classes)
     ),
@@ -184,19 +184,26 @@ checks = {
     ),
     "我的透明底栏延展实际嵌套滚动视口，并按归属可逆恢复": (
         registered["SSMine737KMPViewController", "-", "viewDidLayoutSubviews"] == 1
-        and all(token in style for token in ["mine.scrollView", 'objc_lookUpClass("SSMyUser637NestedContainerScrollView")',
-            "scroll.superview != page", "scroll.contentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentNever",
+        and registered["SSMyUser637NestedContainerScrollView", "-", "layoutSubviews"] == 1
+        and all(token in style for token in ["mine.scrollView", "mine.bottomView",
+            'objc_lookUpClass("SSMyUser637NestedContainerScrollView")', 'objc_lookUpClass("SSMyUser637TabsView")',
+            "tabs.superview != scroll.contentView", "scroll.superview != page",
+            "scroll.contentInsetAdjustmentBehavior != UIScrollViewContentInsetAdjustmentNever",
             "scroll.contentInset", "targetInsets.bottom = targetInset", "targetIndicators.bottom = targetIndicatorBottom",
             "scroll.verticalScrollIndicatorInsets = targetIndicators", "scroll.frame = target",
-            "CGRectEqualToRect(scroll.frame, state.appliedFrame)", "inset.bottom == state.appliedBottomInset",
-            "indicator.bottom == state.appliedIndicatorBottomInset", "scroll.frame = state.nativeFrame", "axs_hg999_updateMineViewport(tabBar)",
+            "tabs.frame = targetTabsFrame", "state.appliedFrame.size.height", "state.appliedTabsFrame.size.height",
+            "inset.bottom == state.appliedBottomInset", "indicator.bottom == state.appliedIndicatorBottomInset",
+            "frame.size.height = state.nativeFrame.size.height", "frame.size.height = state.nativeTabsFrame.size.height",
+            "fabs(CGRectGetMaxY(native) - bottom) > 0.5", "axs_hg999_updateMineViewport(tabBar)",
             "axs_hg999_restoreMineViewport();"])
         and "else if (axs_hg999_mineViewport.scroll == self.scrollView) axs_hg999_restoreMineViewport();" in style
         and "@implementation AxsHG999MineViewportState" in style
         and "mine.bgView" not in style and "axs_hg999_updateMineBackground" not in style
         and "additionalSafeAreaInsets" not in style
         and "@property (nonatomic, readonly) SSMyUser637NestedContainerScrollView *scrollView;" in native
+        and "@property (nonatomic, readonly) SSMyUser637TabsView *bottomView;" in native
         and "@interface SSMyUser637NestedContainerScrollView : UIScrollView" in native
+        and "@interface SSMyUser637TabsView : UIView" in native
     ),
     "视口增高与底部 inset 抵消，保留原最大滚动位置": (
         (15711.44736842104 - 768) ==

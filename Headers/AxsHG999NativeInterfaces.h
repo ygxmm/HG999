@@ -49,10 +49,15 @@
 @end
 
 @interface SSMyUser637NestedContainerScrollView : UIScrollView
+@property (nonatomic, strong) UIView *contentView;
+@end
+
+@interface SSMyUser637TabsView : UIView
 @end
 
 @interface SSMine737KMPViewController : FQReaderSaaSBaseViewController
 @property (nonatomic, readonly) SSMyUser637NestedContainerScrollView *scrollView;
+@property (nonatomic, readonly) SSMyUser637TabsView *bottomView;
 @end
 
 // 根导航及标签栏
