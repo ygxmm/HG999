@@ -55,6 +55,12 @@ checks = {
         not re.search(r'button\.frame\s*=', items) and 'saved.button.center = saved.appliedCenter' in items,
     '不删模型不改点击和选页': not re.search(r'(?:setItems:|removeFromSuperview|setSelectedIndex:|tabBarButtonTappedBlock\s*=|selectedViewController\s*=)', items),
     '布局实际调用已测试生产决策': 'axs_hg999_tabItemSlots(' in items,
+    '扩宽或恢复按钮外框后重算原生内容容器':
+        '[(id<SSTabBarTextButtonLayoutProtocol>)button updateLayoutConstraints];' in items and
+        'respondsToSelector:@selector(updateLayoutConstraints)' in items and
+        items.count('axs_hg999_relayoutNativeTabButtonContents(button);') == 1 and
+        items.count('axs_hg999_relayoutNativeTabButtonContents(saved.button);') == 1 and
+        '- (void)updateLayoutConstraints;' in read('Headers/AxsHG999NativeInterfaces.h'),
     '新模块公共链接集中声明': all(s in private for s in
         ['axs_hg999_applyTabBarItems', 'axs_hg999_restoreTabBarItems', 'axs_hg999_isTabBarItemHidden']),
 }

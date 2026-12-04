@@ -20,6 +20,12 @@
 
 static char axs_hg999_tabItemSnapshotsKey;
 
+// 原生按钮自己的布局入口会重算 icon/text 内容容器；外框尺寸变化时必须同步调用。
+static void axs_hg999_relayoutNativeTabButtonContents(UIControl *button) {
+    if (![button respondsToSelector:@selector(updateLayoutConstraints)]) return;
+    [(id<SSTabBarTextButtonLayoutProtocol>)button updateLayoutConstraints];
+}
+
 void axs_hg999_refreshTabBarItems(void) {
     void (^refresh)(void) = ^{
         [axs_hg999_rootTabBarController().customTabBar setNeedsLayout];
@@ -110,14 +116,23 @@ void axs_hg999_restoreTabBarItems(SSTabBar *bar) {
             if ((saved.hadModel && (!saved.item || saved.item.type != saved.itemType ||
                  saved.item.tabBarButton != button)) ||
                 axs_hg999_modelForTabButton(bar, button) != saved.item) continue;
+            BOOL contentGeometryChanged = NO;
             if (button.superview == saved.parent && saved.parent) {
-                if (CGRectEqualToRect(button.bounds, saved.appliedBounds))
+                if (CGRectEqualToRect(button.bounds, saved.appliedBounds) &&
+                    !CGRectEqualToRect(button.bounds, saved.nativeBounds)) {
                     button.bounds = saved.nativeBounds;
-                if (CGPointEqualToPoint(button.center, saved.appliedCenter))
+                    contentGeometryChanged = YES;
+                }
+                if (CGPointEqualToPoint(button.center, saved.appliedCenter) &&
+                    !CGPointEqualToPoint(button.center, saved.nativeCenter)) {
                     button.center = saved.nativeCenter;
+                    contentGeometryChanged = YES;
+                }
             }
             // 同一模型临时换父层也撤回 hidden，旧父层坐标则不跨层恢复。
             if (button.hidden == saved.appliedHidden) button.hidden = saved.nativeHidden;
+            if (contentGeometryChanged)
+                axs_hg999_relayoutNativeTabButtonContents(button);
         }
     }];
 }
@@ -184,10 +199,17 @@ void axs_hg999_applyTabBarItems(SSTabBar *bar) {
     [UIView performWithoutAnimation:^{
         for (AxsHG999TabItemSnapshot *saved in snapshots) {
             saved.button.hidden = saved.appliedHidden;
-            if (!CGRectEqualToRect(saved.button.bounds, saved.appliedBounds))
+            BOOL contentGeometryChanged = NO;
+            if (!CGRectEqualToRect(saved.button.bounds, saved.appliedBounds)) {
                 saved.button.bounds = saved.appliedBounds;
-            if (!CGPointEqualToPoint(saved.button.center, saved.appliedCenter))
+                contentGeometryChanged = YES;
+            }
+            if (!CGPointEqualToPoint(saved.button.center, saved.appliedCenter)) {
                 saved.button.center = saved.appliedCenter;
+                contentGeometryChanged = YES;
+            }
+            if (contentGeometryChanged && !saved.appliedHidden)
+                axs_hg999_relayoutNativeTabButtonContents(saved.button);
         }
     }];
 }
