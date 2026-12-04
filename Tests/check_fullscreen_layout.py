@@ -167,7 +167,7 @@ checks = {
     ]) and "FQVShortVideoVPlayerControlView" not in mute and "SSShortVideoOutterSeriesInfoView" not in mute,
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
     "全部具体 Hook 类和 selector 只有一个注册位置": (
-        len(hooks) == len(scoped_classes) == 26 and sum(registered.values()) == 54
+        len(hooks) == len(scoped_classes) == 27 and sum(registered.values()) == 59
         and all(n == 1 for n in registered.values())
         and not any(c.startswith("UI") for c in scoped_classes)
     ),

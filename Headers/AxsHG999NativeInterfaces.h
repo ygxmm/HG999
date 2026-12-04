@@ -244,7 +244,7 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 
 @interface SSHGBookStoreCategoryTitleView : FQRJXCategoryTitleView
 @property (nonatomic, readonly, copy) NSArray *cellModels;
-- (double)preferredCellWidthAtIndex:(long long)index;(long long)index;
+- (double)preferredCellWidthAtIndex:(long long)index;
 - (CGRect)adjustCellFrameForExpandableRightIcon:(CGRect)frame atIndex:(long long)index;
 - (CGRect)getTargetCellFrame:(long long)index;
 - (CGRect)getTargetSelectedCellFrame:(long long)index selectedType:(unsigned long long)type;

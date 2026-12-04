@@ -70,8 +70,8 @@ checks = {
         '!axs_hg999_horizontalChain(content, state.buttons).count' in items and
         '[NSLayoutConstraint activateConstraints:state.native]' in items,
     '顶栏工作只访问首页原生栏目模型': all(s in read('Hooks/AxsHG999TopBar.xm') for s in
-        ['SSVideoSeriesFeedViewController', 'SSHGBookStoreCategoryTitleView', 'SSBookStoreTabModel', 'cellModels']),
-    '只用原生布局宽度出口并保留栏目索引': 'preferredCellWidthAtIndex:' in read('Hooks/AxsHG999TopBar.xm') and
+        ['SSVideoSeriesFeedViewController', 'SSHGBookStoreCategoryTitleView', 'SSBookStoreTabModel', 'tabModels']),
+    '只用独立布局出口并保留栏目索引': 'getTargetCellFrame:' in read('Hooks/AxsHG999TopBar.xm') and
         'tabModels' in read('Hooks/AxsHG999TopBar.xm') and
         'selectedViewController' not in read('Hooks/AxsHG999TopBar.xm'),
 }

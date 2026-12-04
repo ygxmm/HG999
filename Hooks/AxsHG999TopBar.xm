@@ -199,71 +199,7 @@ static AxsHG999TopBarPlan axs_hg999_homeTopBarPlan(SSHGBookStoreCategoryTitleVie
     return plan;
 }
 
-%hook SSHGBookStoreCategoryTitleView
 
-- (double)preferredCellWidthAtIndex:(long long)index {
-    CGFloat original = %orig;
-    if (index < 0 || !isfinite(original) || original <= 0) return original;
-    SSVideoSeriesFeedViewController *home = axs_hg999_homeForTopBar();
-    SSHGBookStoreCategoryTitleView *view = home.simpleTabView;
-    NSArray *items = view.items, *models = home.tabModels, *cellModels = view.cellModels;
-    FQRJXCategoryCollectionView *collection = view.collectionView;
-    if (!home || ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] || view != self ||
-        !view.window || ![view isDescendantOfView:home.headerView.tabContainer] ||
-        !items.count || items.count > AXS_HG999_TOP_BAR_LIMIT ||
-        index >= (long long)items.count || ![items isEqualToArray:models] ||
-        cellModels.count != items.count || !collection ||
-        collection.numberOfSections != 1 ||
-        [collection numberOfItemsInSection:0] != (NSInteger)items.count) return original;
-    SSBookStoreTabModel *item = items[(NSUInteger)index];
-    SSBookStoreTabModel *modelItem = models[(NSUInteger)index];
-    if (![item isKindOfClass:SSBookStoreTabModel.class] || item != modelItem ||
-        ![cellModels[(NSUInteger)index] isKindOfClass:FQRJXCategoryTitleCellModel.class] ||
-        ![((FQRJXCategoryTitleCellModel *)cellModels[(NSUInteger)index]).item isEqual:item])
-        return original;
-    int types[AXS_HG999_TOP_BAR_LIMIT] = {};
-    if (!axs_hg999_readTopBarTypes(models, types)) return original;
-    AxsHG999TopBarPlan plan = axs_hg999_requestedTopBarPlan(types, models.count);
-    if (!plan.hidden) return original;
-    if (axs_hg999_topBarHidden(plan, (NSUInteger)index)) return 0;
-    // Compare real native cell widths while holding the same current selection; selected
-    // items can use different widths in this app's underlying original implementation.
-    NSUInteger selected = view.selectedIndex >= 0 && (NSUInteger)view.selectedIndex < plan.count
-        ? (NSUInteger)view.selectedIndex : (NSUInteger)index;
-    double selectedOriginal = selected == (NSUInteger)index ? original : %orig((long long)selected);
-    if (!isfinite(selectedOriginal) || selectedOriginal <= 0) return original;
-    double shared = MAX(original, selectedOriginal);
-    for (NSUInteger i = 0; i < plan.count; ++i) {
-        if (axs_hg999_topBarHidden(plan, i) || i == (NSUInteger)index || i == selected) continue;
-        double candidate = %orig((long long)i);
-        if (!isfinite(candidate) || candidate <= 0) return original;
-        shared = MAX(shared, candidate);
-    }
-    return shared;
-}
-
-- (CGRect)adjustCellFrameForExpandableRightIcon:(CGRect)frame atIndex:(long long)index {
-    CGRect adjusted = %orig;
-    SSVideoSeriesFeedViewController *home = axs_hg999_homeForTopBar();
-    SSHGBookStoreCategoryTitleView *view = home.simpleTabView;
-    NSArray *items = view.items;
-    if (!home || ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] || view != self ||
-        !view.window || ![view isDescendantOfView:home.headerView.tabContainer] ||
-        index < 0 || !items.count || items.count > AXS_HG999_TOP_BAR_LIMIT ||
-        index >= (long long)items.count) return adjusted;
-    int types[AXS_HG999_TOP_BAR_LIMIT] = {};
-    if (!axs_hg999_readTopBarTypes(items, types)) return adjusted;
-    AxsHG999TopBarPlan plan = axs_hg999_requestedTopBarPlan(types, items.count);
-    CGFloat x, width;
-    if (plan.hidden && axs_hg999_topBarSlot(plan, (NSUInteger)index,
-        CGRectGetWidth(self.collectionView.bounds), 0, (double *)&x, (double *)&width)) {
-        adjusted.origin.x = x;
-        adjusted.size.width = width;
-    }
-    return adjusted;
-}
-
-%end
 
 static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
     static BOOL updating;
