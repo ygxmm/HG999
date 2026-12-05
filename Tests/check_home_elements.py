@@ -112,7 +112,16 @@ for selector, setting in (("shouldAddAiUsageView", "axs_hg999_hideHomeAuthorDecl
             r"if\s*\(\s*!" + native.group(1) + r"\s*\|\|\s*!" + configured.group(1)
             + r"\s*\)\s*return\s+" + native.group(1) + r"\s*;", gate)))
     effective = body(settings, r"BOOL\s+" + setting + r"\s*\([^;{}]*\)\s*\{")
-    checks[setting + " includes master switch"] = "axs_hg999_isEnabled]" in effective and "&&" in effective
+    checks[selector + " includes master switch"] = "axs_hg999_isEnabled]" in effective and "&&" in effective
+
+# Author declarations are per-video managers sharing the active home-list context.
+author_gate = body(source, r"^-\s*\(BOOL\)\s*shouldAddAiUsageView\s*\{")
+checks["author gate scopes by home-list context, not only currently playing video"] = (
+    "axs_hg999_homeElementContextIsSelected(owner.vcContext)" in author_gate
+    and not re.search(r"currentVideoDataModel|videoId|seriesId", author_gate))
+checks["toggle refresh iterates every weakly registered per-video owner"] = (
+    "for (SSShortVideoInsertDecorationViewManager *owner in axs_hg999_homeElementOwners().allObjects)" in refresh
+    and "axs_hg999_refreshHomeElementOwner(owner)" in refresh)
 
 # Locate native refresh work by behavior rather than imposing a private helper name.
 workers = []
@@ -294,6 +303,18 @@ checks["events: leaving home re-queries native to restore, no stored visibility 
 events.selected = "selected-home"; events.author = False; events.rank = False; events.series = False
 events.schedule(); events.drain()
 checks["events: reopening with all switches off preserves current native"] = owner.shown == (True, True, True)
+multi = Events()
+multi.author = True
+video_a, video_b, non_home = Owner("video-A"), Owner("video-B"), Owner("detail-video")
+non_home.bind("detail-video", "episode-detail")
+for item in (video_a, video_b, non_home):
+    multi.owners.add(item)
+multi.schedule(); multi.drain()
+checks["events: one author toggle hides every per-video owner in the home list"] = (
+    video_a.shown[0] is False and video_b.shown[0] is False and non_home.shown[0] is True)
+multi.master = False; multi.schedule(); multi.drain()
+checks["events: master off restores every home-list declaration without touching detail"] = (
+    video_a.shown[0] is True and video_b.shown[0] is True and non_home.shown[0] is True)
 released = Owner("released")
 events.owners.add(released)
 reference = weakref.ref(released)

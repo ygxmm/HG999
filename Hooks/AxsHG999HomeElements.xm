@@ -196,6 +196,7 @@ void axs_hg999_refreshHomeElementVisibility(void) {
     });
 }
 
+// 每个视频卡片拥有自己的 below manager；只核对它所在首页列表，不筛 currentVideoId，逐卡处理。
 %hook SSShortVideoBelowLeftContainerViewManager
 - (BOOL)shouldAddAiUsageView {
     BOOL nativeDisplay = %orig;

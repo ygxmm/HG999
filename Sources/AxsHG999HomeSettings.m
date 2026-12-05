@@ -115,7 +115,7 @@ static const NSInteger AxsHG999HomeOptionCount = AxsHG999HomeSeriesBannerOptionR
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return section == 0 ? @"三个开关独立保存，默认关闭。打开即隐藏对应首页元素，关闭即恢复；插件主开关关闭时均不生效。AI 声明仍归「隐藏作者声明」项：SSShortVideoAiUsageView 专用 gate 按 view 而非文案处理，不同 AI 提示文字沿用该项；各变体的实际映射尚未动态验证。" : nil;
+    return section == 0 ? @"三个开关独立保存，默认关闭。开启作者声明项会隐藏当前选中首页列表中所有视频卡片的 AI 声明，不限当前播放作品或提示文案；榜单与系列条各自独立。关闭后按原生状态恢复；插件主开关关闭时均不生效。" : nil;
 }
 
 @end

@@ -51,11 +51,14 @@ checks = {
         and '@"隐藏作者声明"' in home and '@"隐藏榜单横条"' in home
         and '@"隐藏系列剧横条"' in home
         and "indexPath.row == AxsHG999HomeOptionCount - 1" in home,
-    "作者声明 AI 文字仍归同项并由专用 view gate 判断":
-        "SSShortVideoAiUsageView" in home and "而非文案处理" in home
-        and "不同 AI 提示文字沿用该项" in home
-        and "各变体的实际映射尚未动态验证" in home
-        and "隐藏作者声明" in home,
+    "作者声明 AI 文字仍归同项并通过专用 gate 按所有首页视频处理":
+        "shouldAddAiUsageView" in (ROOT / "Hooks/AxsHG999HomeElements.xm").read_text(encoding="utf-8")
+        and "axs_hg999_hideHomeAuthorDeclarationEnabled()" in (ROOT / "Hooks/AxsHG999HomeElements.xm").read_text(encoding="utf-8")
+        and "作者声明项" in home and "所有视频卡片" in home
+        and "不限当前播放作品或提示文案" in home,
+    "作者声明说明为整个选中首页列表，不绑定当前播放 videoId":
+        "当前选中首页列表中所有视频卡片" in home
+        and "不限当前播放作品或提示文案" in home,
     "原生开关沿用动态卡片、橙色与无选择样式": all(token in home for token in (
         "UISwitch", "UIControlEventValueChanged", "UITableViewCellSelectionStyleNone",
         "axs_hg999_settingsCardColor()", "UIColor.labelColor", "cornerRadius = 9.0",
