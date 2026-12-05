@@ -11,7 +11,7 @@
 |---|---|
 | 视频全屏播放 | 首页当前分类及完整短剧的竖屏分集页沿用原有画幅调整规则；横屏或方向未知保留原生画幅。所有页面出现的同款「短剧 · 剧名 · 集数」条透明化专属背景，关掉开关即恢复。 |
 | 底栏背景透明 | 只处理红果根 TabBar 的背景，不把无底栏的分集页当作首页处理。 |
-| 过滤短视频广告 | 默认关闭。只处理已识别的 BDAD 广告插页，不根据标题、素材方向或数值 `adType` 过滤。 |
+| 过滤短视频广告 | 默认关闭。过滤已识别的 BDAD 广告插页和首页短视频上的「红果圈」推广横条。 |
 | 过滤直播 | 默认关闭。处理有明确房间或在播模型的展示入口；保留回放、预约、普通视频和未知项。部分列表在下次原生刷新或重建时体现开关变化。 |
 | 启动静音 | 默认关闭。开启后在下次冷启动时先静音。 |
 | 屏蔽上灵动岛 | 默认关闭。开启时屏蔽红果实时活动和系统播放卡片，覆盖灵动岛、锁屏和控制中心。关闭后按红果原生播放和活动条件显示。 |
@@ -28,7 +28,7 @@
 - `Hooks/AxsHG999SettingsEntry.xm`：只把入口插到第一组首行，并且按原生分组身份、section 和 row 正常参与排序与滚动；不增加 section、不作为 tableHeader。
 - `Hooks/AxsHG999SettingsPage.xm`：六个标准 `UISwitch` 和「底栏隐藏」「顶栏隐藏」「隐藏首页」入口。保存失败时回退开关。
 - `Sources/AxsHG999HomeSettings.m`：「隐藏首页」子页，沿用 HG999 导航和原生橙色开关、动态圆角卡片；三项分别保存，失败时回读对应原始配置恢复，不影响其他开关。AI 声明仍归作者声明项，由 `SSShortVideoAiUsageView` 专用 gate 按 view 而非文案判断；各变体的实际映射尚未动态验证。Makefile 的 `Sources/*.m` wildcard 自动编入，无需新增构建项。
-- `Hooks/AxsHG999HomeElements.xm`：作者声明、榜单及系列剧条分别在各自原生业务 gate 上追加否决，保留原生 `NO`。系列横条对应的静态候选为 `SSShortVideoSubscribeCardManager.appointmentBar`（含图标、标题、预约文字和竖分隔线），使用 above-left `subscribeCardIsShowing` gate、校验当前视频绑定，并经 `updateLayoutForContainerView` 加 owner 协调刷新。由于探针时目标窗口无可见首页，截图文案与 appointmentBar 的实际运行时映射、native gate 覆盖及是否无占位仍待真机验证。榜单只识别 `(9,1)` 和 `sslocal://mainRank`。在选中首页，若榜单带有视频 ID，必须与当前卡片一致。现场的「真人剧·收藏月榜 No.4」缺少该 ID，此时用当前卡片 `rcmdReasonModel` 与横条模型的对象身份确认归属，再由 `shouldDisplayRcmdReasonView` 返回 `NO`。三个开关复用所选首页列表判定、弱 owner、主队列合并刷新及逐项恢复，不写 hidden/frame/model。
+- `Hooks/AxsHG999HomeElements.xm`：作者声明、榜单及系列剧条分别在各自原生业务 gate 上追加否决，保留原生 `NO`。系列横条对应的静态候选为 `SSShortVideoSubscribeCardManager.appointmentBar`（含图标、标题、预约文字和竖分隔线），使用 above-left `subscribeCardIsShowing` gate、校验当前视频绑定，并经 `updateLayoutForContainerView` 加 owner 协调刷新。由于探针时目标窗口无可见首页，截图文案与 appointmentBar 的实际运行时映射、native gate 覆盖及是否无占位仍待真机验证。榜单只识别 `(9,1)` 和 `sslocal://mainRank`。在选中首页，若榜单带有视频 ID，必须与当前卡片一致。现场的「真人剧·收藏月榜 No.4」缺少该 ID，此时用当前卡片 `rcmdReasonModel` 与横条模型的对象身份确认归属，再由 `shouldDisplayRcmdReasonView` 返回 `NO`。首页的「红果圈」推广与榜单共用 `shouldDisplayRcmdReasonView`。圈子推广由「过滤短视频广告」控制，匹配当前卡片的 `(53,1)` 模型及 `sslocal://guest_profile` 的 `hightlight_tab_type=7` 参数，不匹配通用演员主页入口。首页横条共用弱 owner 注册表和原生布局刷新。
 - `Headers/AxsHG999HomeElementPolicy.h`：实际生产使用的纯 C 否决、榜单类型白名单与逐项恢复记账策略，供主机直接编译测试。
 - `Hooks/AxsHG999DynamicIsland.xm`：在红果进程屏蔽 Now Playing 信息和原生活动请求。开启时清理红果已显示的卡片，关闭后由当前播放源和原生活动流程恢复发布。
 - `Hooks/AxsHG999VideoFullscreen.xm`：按根 `customTabBar` 实例处理透明背景。根标签完成原生外观更新后，通知直播预览重新核对位置。
@@ -63,7 +63,7 @@ v24 截图中的黑角止于 y=763。分集只通过两个原生底角 getter �
 
 首页设置专项可运行 `python3 -B Tests/check_home_settings.py`，覆盖分类/行序、独立默认键、主开关真值表、重进回读、写入失败回滚与统一刷新接线。该测试为源码契约及串行主机事件模型，不执行 Objective-C 或 UIKit。
 
-首页元素专项可运行 `python3 -B Tests/check_home_elements.py`，直接编译生产 C 策略，覆盖原生优先、独立/主开关、榜单白名单及逐项恢复位，并检查绑定和唯一 gate 接线。红果 7.4.7.32 上对同一张「真人剧·收藏月榜 No.4」卡片做了临时 Hook 对照。刷新时 `shouldDisplayRcmdReasonView` 拦截后，横条从原生布局消失，撤回后在同一位置恢复。其他榜单变体和新版安装后的连续换卡仍需真机验收。
+首页元素专项可运行 `python3 -B Tests/check_home_elements.py`，覆盖开关组合、榜单和圈子推广分类及各横条的恢复标记。红果 7.4.7.32 的收藏月榜和红果圈推广各有一例临时 Hook 实测。`shouldDisplayRcmdReasonView` 返回 `NO` 后，横条从原生布局中消失，撤回后原位恢复。新包的连续换卡及其他样式仍需安装后验收。
 
 运行 `Tests/check_*.py` 检查源码接线与主机行为模型。主机回归和语法检查不等同于真机效果验证。新版实机验收：
 

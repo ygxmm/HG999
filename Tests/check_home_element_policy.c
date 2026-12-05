@@ -39,34 +39,39 @@ int main(int argc, char **argv) {
         ++setting_cases;
     }
 
-    for (int rec = -32; rec <= 32; ++rec)
-    for (long long data = -8; data <= 8; ++data)
-    for (int route = 0; route <= 1; ++route) {
-        assert(axs_hg999_homeRankIsRecognized(rec, data, route)
-               == (bool)(rec == 9 && data == 1 && route));
-        ++rank_cases;
-    }
-    const int recs[] = {INT_MIN, -1, 0, 1, 8, 9, 10, INT_MAX};
+    const int recs[] = {INT_MIN, -1, 0, 1, 8, 9, 10, 52, 53, 54, INT_MAX};
     const long long datas[] = {LLONG_MIN, -1, 0, 1, 2, LLONG_MAX};
     for (unsigned i = 0; i < sizeof(recs) / sizeof(recs[0]); ++i)
     for (unsigned j = 0; j < sizeof(datas) / sizeof(datas[0]); ++j)
-    for (int route = 0; route <= 1; ++route) {
-        const bool actual = axs_hg999_homeRankIsRecognized(recs[i], datas[j], route);
-        assert(actual == (bool)(recs[i] == 9 && datas[j] == 1 && route));
-        if (emit) printf("RANK %d %lld %d %d\n", recs[i], datas[j], route, actual);
+    for (int route = AxsHG999HomeReasonOther; route <= AxsHG999HomeReasonCircle; ++route)
+    for (int rank = 0; rank <= 1; ++rank)
+    for (int ads = 0; ads <= 1; ++ads) {
+        const bool actual = axs_hg999_homeReasonMatchesEnabledFilter(recs[i], datas[j], route, rank, ads);
+        bool expected = false;
+        if (datas[j] == 1) {
+            if (recs[i] == 9 && route == AxsHG999HomeReasonRank) expected = rank;
+            if (recs[i] == 53 && route == AxsHG999HomeReasonCircle) expected = ads;
+        }
+        assert(actual == expected);
+        if (emit) printf("REASON %d %lld %d %d %d %d\n", recs[i], datas[j], route, rank, ads, actual);
         ++rank_cases;
     }
     /* 现场收藏月榜：分类无 videoId，与当前卡片的 primary reason 为同一对象。 */
-    const bool monthly = axs_hg999_homeRankIsRecognized(9, 1, true);
-    assert(monthly && axs_hg999_homeRankBelongsToCard(false, false, true));
+    const bool monthly = axs_hg999_homeReasonMatchesEnabledFilter(9, 1, AxsHG999HomeReasonRank, true, false);
+    assert(monthly && axs_hg999_homeReasonBelongsToCard(false, false, true));
     assert(!axs_hg999_homeElementShouldDisplay(true, true, true,
-        monthly && axs_hg999_homeRankBelongsToCard(false, false, true)));
+        monthly && axs_hg999_homeReasonBelongsToCard(false, false, true)));
     /* 回收后还挂着前一张卡的 reason，即使类型和路由相同也必须透传。 */
-    assert(!axs_hg999_homeRankBelongsToCard(false, false, false));
-    assert(!axs_hg999_homeRankBelongsToCard(true, false, true));
-    assert(axs_hg999_homeRankBelongsToCard(true, true, false));
+    assert(!axs_hg999_homeReasonBelongsToCard(false, false, false));
+    assert(!axs_hg999_homeReasonBelongsToCard(true, false, true));
+    assert(axs_hg999_homeReasonBelongsToCard(true, true, false));
     assert(axs_hg999_homeElementShouldDisplay(true, true, true,
-        axs_hg999_homeRankIsRecognized(8, 1, true) && axs_hg999_homeRankBelongsToCard(false, false, true)));
+        axs_hg999_homeReasonMatchesEnabledFilter(8, 1, AxsHG999HomeReasonRank, true, true)));
+    const bool circle = axs_hg999_homeReasonMatchesEnabledFilter(53, 1, AxsHG999HomeReasonCircle, false, true);
+    assert(circle && axs_hg999_homeReasonBelongsToCard(true, true, false));
+    assert(!axs_hg999_homeElementShouldDisplay(true, true, true, circle));
+    assert(axs_hg999_homeElementShouldDisplay(true, true, true,
+        circle && axs_hg999_homeReasonBelongsToCard(true, false, false)));
     assert(axs_hg999_homeElementShouldDisplay(true, false, true, monthly));
     assert(axs_hg999_homeElementShouldDisplay(true, true, false, monthly));
 
@@ -85,7 +90,7 @@ int main(int argc, char **argv) {
     pending = axs_hg999_homePendingAfterRefreshBegins(pending, 4);
     pending |= 4; /* 原生刷新期间 gate 再次否决，新恢复位不能被返回后的旧记账覆盖。 */
     assert(pending == 4);
-    printf("PASS production C: %u visibility, %u independent/master, %u rank recognition, %u restoration cases\n",
+    printf("PASS production C: %u visibility, %u independent/master, %u recommendation filter combinations, %u restoration cases\n",
            display_cases, setting_cases, rank_cases, restoration_cases);
     return 0;
 }

@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import weakref
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -68,8 +68,8 @@ checks = {
         bool(re.search(r"\.rcmdReasonViewManager\s*!=\s*\w+", source))
         and bool(re.search(r"\.model\s*!=\s*\w+\.videoDataModel", source))
         and len(re.findall(r"\.vcContext\s*!=\s*\w+\.vcContext", source)) >= 2,
-    "rank recognition calls production policy with typed fields":
-        "axs_hg999_homeRankIsRecognized(" in source and ".recType" in source and ".dataType" in source,
+    "recommendation recognition calls production policy with typed fields":
+        "axs_hg999_homeReasonMatchesEnabledFilter(model.recType, model.dataType" in source,
     "rank route parses URL components with exact normalized scheme and host":
         "NSURLComponents" in source and "componentsWithString:" in source
         and ".scheme" in source and ".host" in source and "lowercaseString" in source
@@ -106,7 +106,9 @@ for selector, setting in (("shouldAddAiUsageView", "axs_hg999_hideHomeAuthorDecl
     checks[selector + " uses native-preserving policy and effective independent setting"] = (
         bool(native) and bool(re.search(r"axs_hg999_homeElementShouldDisplay\s*\(\s*" + native.group(1) + r"\b", gate))
         and setting + "()" in gate and "axs_hg999_homeElementContextIsSelected(" in gate)
-    configured = re.search(r"\bBOOL\s+(\w+)\s*=\s*" + setting + r"\(\)\s*;", gate)
+    activation = (r"hideRank\s*\|\|\s*filterCircle" if selector == "shouldDisplayRcmdReasonView"
+                  else setting + r"\(\)")
+    configured = re.search(r"\bBOOL\s+(\w+)\s*=\s*" + activation + r"\s*;", gate)
     checks[selector + " off/native-false paths return the exact native result"] = (
         bool(native and configured) and bool(re.search(
             r"if\s*\(\s*!" + native.group(1) + r"\s*\|\|\s*!" + configured.group(1)
@@ -149,18 +151,18 @@ checks["both new Python contracts are wired before native package build"] = all(
     < read(".github/workflows/build.yml").find("- name: Build Package")
     for test in ("check_home_settings.py", "check_home_elements.py"))
 
-rank_model = body(source, r"static BOOL axs_hg999_homeRankModelIsRecognized\([^;{}]*\)\s*\{")
+reason_model = body(source, r"static BOOL axs_hg999_homeReasonMatchesFilters\([^;{}]*\)\s*\{")
 checks["an ID-less badge must be the current card's native primary reason, by object identity"] = (
-    "card.rcmdReasonModel == model" in rank_model and "currentVideoId.length == 0" in rank_model
-    and "axs_hg999_homeRankBelongsToCard(" in rank_model
-    and "[reasonVideoId isEqualToString:currentVideoId]" in rank_model
+    "card.rcmdReasonModel == model" in reason_model and "currentVideoId.length == 0" in reason_model
+    and "axs_hg999_homeReasonBelongsToCard(" in reason_model
+    and "[reasonVideoId isEqualToString:currentVideoId]" in reason_model
     and "self.rcmdReasonModel, owner.videoDataModel" in source)
 checks["pending restoration is consumed per ready element before native call, never globally cleared"] = any(
     "&axs_hg999_homeSuppressedElementsKey, nil" not in worker
     and worker.count("axs_hg999_homePendingAfterRefreshBegins(") == 3
-    and worker.find("pending.unsignedIntegerValue, AxsHG999HomeAuthorBit") < worker.find("[below updateSubViews]")
-    and worker.find("pending.unsignedIntegerValue, AxsHG999HomeSeriesBannerBit") < worker.find("[above updateLayoutForContainerView]")
-    and worker.find("pending.unsignedIntegerValue, AxsHG999HomeRankBit") < worker.find("[above refreshRcmdReasonView]")
+    and 0 <= worker.find("pending.unsignedIntegerValue, AxsHG999HomeAuthorBit") < worker.find("[below updateSubViews]")
+    and 0 <= worker.find("pending.unsignedIntegerValue, AxsHG999HomeSeriesBannerBit") < worker.find("[above updateLayoutForContainerView]")
+    and 0 <= worker.find("pending.unsignedIntegerValue, AxsHG999HomeReasonBit") < worker.find("[above refreshRcmdReasonView]")
     for worker in workers)
 checks["series target gate is owner-bound to appointmentBar and current selected-home video"] = (
     "- (BOOL)subscribeCardIsShowing" in source
@@ -182,15 +184,15 @@ with tempfile.TemporaryDirectory(prefix="hg999-home-elements-") as work:
     subprocess.run([compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "Headers"),
                     str(ROOT / "Tests/check_home_element_policy.c"), "-o", binary], check=True)
     output = subprocess.check_output([binary, "--emit-tables"], text=True)
-    displays, ranks = {}, {}
+    displays, reasons = {}, {}
     for line in output.splitlines():
         fields = line.split()
         if fields[0] == "DISPLAY":
             values = list(map(int, fields[1:]))
             displays[tuple(map(bool, values[:4]))] = bool(values[4])
-        elif fields[0] == "RANK":
-            values = list(map(int, fields[1:]))
-            ranks[tuple(values[:3])] = bool(values[3])
+        elif fields[0] == "REASON":
+            rec, data, route, rank, ads, outcome = map(int, fields[1:])
+            reasons[(rec, data, route, bool(rank), bool(ads))] = bool(outcome)
         else:
             print(line)
 checks["all abstract display decisions use all 16 actual production outputs"] = len(displays) == 16
@@ -204,7 +206,7 @@ class Owner:
         self.handler_owned = True
         self.manager_binding = (self.context, weakref.ref(self), model)
         self.native = (True, True, True)
-        self.rank = (9, 1, True)
+        self.reason = (9, 1, ROUTE_RANK)
         self.shown = self.native
         self.commits = []
 
@@ -217,6 +219,7 @@ class Events:
     """Queue and reuse abstraction; decisions come from the compiled production table."""
     def __init__(self):
         self.master, self.author, self.rank, self.series = True, False, False, False
+        self.ads = False
         self.selected = "selected-home"
         self.owners = weakref.WeakSet()
         self.pending = False
@@ -235,34 +238,56 @@ class Events:
             if not owner.handler_owned or owner.manager_binding != (owner.context, weakref.ref(owner), owner.model):
                 continue
             home_bound = owner.context == self.selected
-            recognized = ranks[(owner.rank[0], owner.rank[1], int(owner.rank[2]))]
+            hide_rank = self.master and self.rank
+            matched = reasons[(*owner.reason, hide_rank, self.ads)]
             owner.shown = (
                 displays[(owner.native[0], self.master and self.author, home_bound, True)],
-                displays[(owner.native[1], self.master and self.rank, home_bound, recognized)],
+                displays[(owner.native[1], hide_rank or self.ads, home_bound, matched)],
                 displays[(owner.native[2], self.master and self.series, home_bound, True)],
             )
             owner.commits.append((owner.model, owner.context, owner.shown))
 
 
-def route_is_rank(schema):
-    """URL parsing abstraction only; source contract above checks NSURLComponents usage."""
+ROUTE_OTHER, ROUTE_RANK, ROUTE_CIRCLE = range(3)
+
+
+def reason_route(schema):
+    """URL parsing abstraction only; production uses NSURLComponents."""
     try:
         url = urlsplit(schema)
-        return (url.scheme.lower() == "sslocal" and (url.hostname or "").lower() == "mainrank"
-                and url.path in ("", "/"))
+        if url.scheme.lower() != "sslocal" or url.path not in ("", "/"):
+            return ROUTE_OTHER
+        if url.hostname == "mainrank":
+            return ROUTE_RANK
+        if url.hostname == "guest_profile" and url.username is None and url.port is None:
+            tabs = [value for key, value in parse_qsl(url.query, keep_blank_values=True)
+                    if key == "hightlight_tab_type"]
+            if tabs == ["7"]:
+                return ROUTE_CIRCLE
     except (TypeError, ValueError, AttributeError):
-        return False
+        pass
+    return ROUTE_OTHER
 
 
 for schema, expected in (
-    ("sslocal://mainRank", True), ("SSLOCAL://MAINRANK?rank_id=3", True),
-    ("sslocal://mainRank/detail?title=hello", False), ("sslocal://mainRank/", True),
-    ("https://mainRank", False), ("sslocal://mainRankExtra", False),
-    ("sslocal://other?next=sslocal://mainRank", False),
-    ("sslocal://other/mainRank", False), ("sslocal:///mainRank", False),
-    ("sslocal://mainRank.evil", False), ("", False), (None, False),
+    ("sslocal://mainRank", ROUTE_RANK), ("SSLOCAL://MAINRANK?rank_id=3", ROUTE_RANK),
+    ("sslocal://mainRank/detail?title=hello", ROUTE_OTHER), ("sslocal://mainRank/", ROUTE_RANK),
+    ("https://mainRank", ROUTE_OTHER), ("sslocal://mainRankExtra", ROUTE_OTHER),
+    ("sslocal://other?next=sslocal://mainRank", ROUTE_OTHER),
+    ("sslocal://other/mainRank", ROUTE_OTHER), ("sslocal:///mainRank", ROUTE_OTHER),
+    ("sslocal://mainRank.evil", ROUTE_OTHER), ("", ROUTE_OTHER), (None, ROUTE_OTHER),
+    ("sslocal://guest_profile?uid=1&hightlight_tab_type=7", ROUTE_CIRCLE),
+    ("sslocal://guest_profile?hightlight_tab_type=7&uid=2", ROUTE_CIRCLE),
+    ("sslocal://guest_profile?uid=3", ROUTE_OTHER),
+    ("sslocal://guest_profile?hightlight_tab_type=6", ROUTE_OTHER),
+    ("sslocal://guest_profile?hightlight_tab_type=7&hightlight_tab_type=7", ROUTE_OTHER),
+    ("sslocal://guest_profile?hightlight_tab_type=7&hightlight_tab_type=2", ROUTE_OTHER),
+    ("sslocal://guest_profile.evil?hightlight_tab_type=7", ROUTE_OTHER),
+    ("sslocal://guest_profile:443?hightlight_tab_type=7", ROUTE_OTHER),
+    ("sslocal://guest_profile/detail?hightlight_tab_type=7", ROUTE_OTHER),
+    ("https://guest_profile?hightlight_tab_type=7", ROUTE_OTHER),
 ):
-    checks["route abstraction exact match: " + repr(schema)] = route_is_rank(schema) == expected
+    checks["route abstraction exact match: " + repr(schema)] = reason_route(schema) == expected
 
 events, owner = Events(), Owner()
 events.owners.add(owner)
@@ -280,10 +305,29 @@ checks["events: master off restores native, all raw toggles retained"] = (
 owner.native = (False, False, False); events.schedule(); events.drain()
 checks["events: never force-show native clear-screen/overflow hidden elements"] = owner.shown == (False, False, False)
 owner.native = (True, True, True); events.master = True; events.series = False
-for rank in ((8, 1, True), (9, 0, True), (9, 1, False), (0, 0, False)):
-    owner.rank = rank; events.schedule(); events.drain()
-    checks["events: non-rank/unknown passthrough " + repr(rank)] = owner.shown == (False, True, True)
-owner.rank = (9, 1, True)
+for reason in ((8, 1, ROUTE_RANK), (9, 0, ROUTE_RANK), (9, 1, ROUTE_OTHER), (0, 0, ROUTE_OTHER)):
+    owner.reason = reason; events.schedule(); events.drain()
+    checks["events: non-rank/unknown passthrough " + repr(reason)] = owner.shown == (False, True, True)
+owner.reason = (9, 1, ROUTE_RANK)
+
+ads = Events()
+monthly, promo, profile, detail = (Owner(name) for name in ("rank", "promo", "profile", "detail"))
+promo.reason = detail.reason = (53, 1, ROUTE_CIRCLE)
+profile.reason = (53, 1, ROUTE_OTHER)
+detail.bind("detail", "episode-detail")
+for card in (monthly, promo, profile, detail):
+    ads.owners.add(card)
+for rank, filter_ads, expected in (
+    (False, True, (True, False, True, True)),
+    (True, True, (False, False, True, True)),
+    (True, False, (False, True, True, True)),
+    (False, False, (True, True, True, True)),
+):
+    ads.rank, ads.ads = rank, filter_ads
+    ads.schedule(); ads.drain()
+    checks[f"events: rank={rank} ad filter={filter_ads} independently refresh the shared slot"] = (
+        tuple(card.shown[1] for card in (monthly, promo, profile, detail)) == expected)
+
 owner.bind("detail", "non-home-detail"); events.schedule(); events.drain()
 checks["events: non-home page preserves all native gates"] = owner.shown == (True, True, True)
 owner.bind("A"); events.schedule()

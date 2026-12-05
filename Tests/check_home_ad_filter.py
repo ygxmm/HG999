@@ -96,6 +96,29 @@ checks["列表重现时只在需要时刷新，开启和关闭均能重新查询
 )
 checks["过滤不改动 dataModels 数组"] = "dataModels" not in section and "removeObject" not in section
 checks["新过滤回归加入 Rootless CI"] = "Tests/check_home_ad_filter.py" in workflow
+home = (root / "Hooks/AxsHG999HomeElements.xm").read_text(encoding="utf-8")
+reason_gate = body(home, "- (BOOL)shouldDisplayRcmdReasonView")
+reason_match = body(home, "static BOOL axs_hg999_homeReasonMatchesFilters")
+circle_tab = body(home, "static BOOL axs_hg999_homeHasCircleTab")
+reason_refresh = body(home, "static void axs_hg999_refreshHomeElementOwner")
+checks["红果圈推广由短视频广告开关接入推荐横条的原生显示入口"] = (
+    home.count("- (BOOL)shouldDisplayRcmdReasonView") == 1 and reason_gate.count("%orig") == 1
+    and "filterCircle = axs_hg999_isShortVideoAdFilterEnabled()" in reason_gate
+    and "axs_hg999_homeElementContextIsSelected(owner.vcContext)" in reason_gate
+    and "self.rcmdReasonModel, owner.videoDataModel, hideRank, filterCircle" in reason_gate)
+checks["用同卡模型和圈子标签页区分普通演员资料入口"] = (
+    'axs_hg999_homeReasonBelongsToCard(' in reason_match
+    and '[host isEqualToString:@"guest_profile"] && axs_hg999_homeHasCircleTab(route)' in reason_match
+    and 'axs_hg999_homeReasonMatchesEnabledFilter(model.recType, model.dataType' in reason_match
+    and all(token in circle_tab for token in ('route.queryItems', '@"hightlight_tab_type"',
+                                              'if (found || ![item.value isEqualToString:@"7"])')))
+checks["圈子推广和榜单共享推荐条布局刷新及待恢复位"] = (
+    "old & AxsHG999HomeReasonBit" in reason_refresh
+    and "axs_hg999_isShortVideoAdFilterEnabled()" in reason_refresh
+    and "axs_hg999_homeReasonMatchesFilters(reason.rcmdReasonModel, owner.videoDataModel, NO, YES)" in reason_refresh
+    and reason_refresh.count("[above refreshRcmdReasonView]") == 1
+    and "axs_hg999_reload]" in body(setting, "static BOOL axs_hg999_writeBooleanPreference")
+    and "axs_hg999_refreshHomeElementVisibility()" in (root / "Sources/AxsHG999Config.m").read_text())
 
 
 def filtered(enabled, is_short_video_list, page_model, inserted, insert_class, material_class, empty):
