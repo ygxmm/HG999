@@ -102,12 +102,17 @@ static BOOL axs_hg999_homeRankModelIsRecognized(SSShortVideoRcmdReasonModel *mod
         ![model respondsToSelector:@selector(videoId)] ||
         ![videoModel isKindOfClass:objc_lookUpClass("FQVShortVideoDataModel")] ||
         ![videoModel respondsToSelector:@selector(videoId)]) return NO;
-    // manager.model 的切换不证明分类模型已更新；空身份或旧视频分类均透传。
+    FQVShortVideoDataModel *card = videoModel;
+    NSString *currentVideoId = card.videoId;
     NSString *reasonVideoId = model.videoId;
-    NSString *currentVideoId = ((FQVShortVideoDataModel *)videoModel).videoId;
-    if (![reasonVideoId isKindOfClass:NSString.class] || reasonVideoId.length == 0 ||
-        ![currentVideoId isKindOfClass:NSString.class] || currentVideoId.length == 0 ||
-        ![reasonVideoId isEqualToString:currentVideoId]) return NO;
+    if (![currentVideoId isKindOfClass:NSString.class] || currentVideoId.length == 0 ||
+        (reasonVideoId && ![reasonVideoId isKindOfClass:NSString.class])) return NO;
+    BOOL hasReasonVideoId = reasonVideoId.length > 0;
+    BOOL cardOwnsReason = !hasReasonVideoId && [card respondsToSelector:@selector(rcmdReasonModel)] &&
+        card.rcmdReasonModel == model;
+    if (!axs_hg999_homeRankBelongsToCard(hasReasonVideoId,
+                                         [reasonVideoId isEqualToString:currentVideoId],
+                                         cardOwnsReason)) return NO;
     NSString *schema = model.schema;
     if (![schema isKindOfClass:NSString.class]) return NO;
     NSURLComponents *route = [NSURLComponents componentsWithString:schema];

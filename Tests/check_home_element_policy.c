@@ -56,6 +56,20 @@ int main(int argc, char **argv) {
         if (emit) printf("RANK %d %lld %d %d\n", recs[i], datas[j], route, actual);
         ++rank_cases;
     }
+    /* 现场收藏月榜：分类无 videoId，与当前卡片的 primary reason 为同一对象。 */
+    const bool monthly = axs_hg999_homeRankIsRecognized(9, 1, true);
+    assert(monthly && axs_hg999_homeRankBelongsToCard(false, false, true));
+    assert(!axs_hg999_homeElementShouldDisplay(true, true, true,
+        monthly && axs_hg999_homeRankBelongsToCard(false, false, true)));
+    /* 回收后还挂着前一张卡的 reason，即使类型和路由相同也必须透传。 */
+    assert(!axs_hg999_homeRankBelongsToCard(false, false, false));
+    assert(!axs_hg999_homeRankBelongsToCard(true, false, true));
+    assert(axs_hg999_homeRankBelongsToCard(true, true, false));
+    assert(axs_hg999_homeElementShouldDisplay(true, true, true,
+        axs_hg999_homeRankIsRecognized(8, 1, true) && axs_hg999_homeRankBelongsToCard(false, false, true)));
+    assert(axs_hg999_homeElementShouldDisplay(true, false, true, monthly));
+    assert(axs_hg999_homeElementShouldDisplay(true, true, false, monthly));
+
     unsigned restoration_cases = 0;
     for (unsigned long pending = 0; pending <= 7; ++pending)
     for (unsigned long ready = 0; ready <= 7; ++ready) {

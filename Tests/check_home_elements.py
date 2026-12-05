@@ -149,9 +149,11 @@ checks["both new Python contracts are wired before native package build"] = all(
     < read(".github/workflows/build.yml").find("- name: Build Package")
     for test in ("check_home_settings.py", "check_home_elements.py"))
 
-checks["rank classification requires nonempty current-video identity, stale or missing IDs pass through"] = (
-    "reasonVideoId.length == 0" in source and "currentVideoId.length == 0" in source
-    and "[reasonVideoId isEqualToString:currentVideoId]" in source
+rank_model = body(source, r"static BOOL axs_hg999_homeRankModelIsRecognized\([^;{}]*\)\s*\{")
+checks["an ID-less badge must be the current card's native primary reason, by object identity"] = (
+    "card.rcmdReasonModel == model" in rank_model and "currentVideoId.length == 0" in rank_model
+    and "axs_hg999_homeRankBelongsToCard(" in rank_model
+    and "[reasonVideoId isEqualToString:currentVideoId]" in rank_model
     and "self.rcmdReasonModel, owner.videoDataModel" in source)
 checks["pending restoration is consumed per ready element before native call, never globally cleared"] = any(
     "&axs_hg999_homeSuppressedElementsKey, nil" not in worker

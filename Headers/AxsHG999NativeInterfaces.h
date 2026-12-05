@@ -349,7 +349,9 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @property (nonatomic, assign) double videoHeight;
 @end
 
+@class SSShortVideoRcmdReasonModel;
 @interface FQVShortVideoListVCDataModel : NSObject
+@property (nonatomic, strong) SSShortVideoRcmdReasonModel *rcmdReasonModel;
 @end
 
 @interface FQVShortVideoDataModel : FQVShortVideoListVCDataModel
