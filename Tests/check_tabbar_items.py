@@ -20,7 +20,7 @@ private = read('Headers/AxsHG999Private.h')
 allhooks = '\n'.join(path.read_text() for path in sorted((root / 'Hooks').rglob('*.xm'))
     if path.is_file())
 checks = {
-    '底栏隐藏入口和功能开关共存': 'if (section == 1) return 2' in page and
+    '底栏隐藏入口和功能开关共存': 'if (section == 1) return 3' in page and
         '底栏隐藏' in page and 'UITableViewCellAccessoryDisclosureIndicator' in page and
         'AxsHG999TabBarSettingsViewController alloc' in page and
         'section == 0 ? AxsHG999BooleanOptionCount : 0' in page,

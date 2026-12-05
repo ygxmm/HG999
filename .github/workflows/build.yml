@@ -127,6 +127,12 @@ jobs:
       - name: Verify live preview controls contract
         run: python3 Tests/check_live_preview_layout.py
 
+      - name: Verify home visibility settings contract
+        run: python3 Tests/check_home_settings.py
+
+      - name: Verify home element gates and production policy
+        run: python3 Tests/check_home_elements.py
+
       - name: Build Package
         run: |
           sh build.sh "${{ matrix.build_variant }}"

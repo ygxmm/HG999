@@ -353,6 +353,7 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @end
 
 @interface FQVShortVideoDataModel : FQVShortVideoListVCDataModel
+@property (nonatomic, copy) NSString *videoId;
 @property (nonatomic, strong) FQVPlayerVideoInfo *videoInfo;
 @property (nonatomic, strong) FQVShortVideoModel *shortVideoModel;
 @property (nonatomic, weak) FQVShortVideoPlayerCellView *cellView;
@@ -584,4 +585,65 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 - (void)viewDidAppear;
 - (void)viewWillDisAppear;
 - (void)willEndDisplay;
+@end
+
+// 首页作者声明与榜单：来自 Eggplant 7.4.7.32 同版头文件。
+@class SSShortVideoInsertDecorationViewManager;
+@class SSShortVideoAboveLeftContainerViewManager;
+@class SSShortVideoBelowLeftContainerViewManager;
+@class SSShortVideoRcmdReasonViewManager;
+
+@interface SSShortVideoBaseInfoViewHandler : FQVShortVideoBaseHandler
+@property (nonatomic, strong) SSShortVideoInsertDecorationViewManager *decorationViewManager;
+@property (nonatomic, weak) id vcContext;
+@property (nonatomic, weak) UIView *controlViewContext;
+@property (nonatomic, assign) id videoDataModel;
+@end
+
+@interface FQVShortVideoVPlayerControlView (AxsHG999HomeNativeAccess)
+@property (nonatomic, readonly) id infoViewHandler;
+@end
+
+@interface SSShortVideoPrivateInsertViewBaseManager : NSObject
+@property (nonatomic, weak) id vcContext;
+@property (nonatomic, weak) UIView *controlViewContext;
+@property (nonatomic, assign) id videoDataModel;
+@end
+
+@interface SSShortVideoRcmdReasonModel : NSObject
+@property (nonatomic, copy) NSString *videoId;
+@property (nonatomic, assign) int recType;
+@property (nonatomic, assign) long long dataType;
+@property (nonatomic, copy) NSString *schema;
+@end
+
+@interface SSShortVideoRcmdReasonViewManager : NSObject
+@property (nonatomic, strong) id model;
+@property (nonatomic, weak) id vcContext;
+@property (nonatomic, weak) id controlViewContext;
+@property (nonatomic, strong) SSShortVideoRcmdReasonModel *rcmdReasonModel;
+- (BOOL)shouldDisplayRcmdReasonView;
+@end
+
+@interface SSShortVideoAboveLeftContainerViewManager : SSShortVideoPrivateInsertViewBaseManager
+@property (nonatomic, strong) SSShortVideoRcmdReasonViewManager *rcmdReasonViewManager;
+- (void)refreshRcmdReasonView;
+@end
+
+@interface SSShortVideoBelowLeftContainerViewManager : SSShortVideoPrivateInsertViewBaseManager
+- (BOOL)shouldAddAiUsageView;
+- (void)updateSubViews;
+@end
+
+@interface SSShortVideoInsertDecorationViewManager : FQVShortVideoBaseHandler
+@property (nonatomic, weak) id vcContext;
+@property (nonatomic, weak) UIView *controlViewContext;
+@property (nonatomic, assign) id videoDataModel;
+@property (nonatomic, strong) SSShortVideoAboveLeftContainerViewManager *aboveLeftContainerViewManager;
+@property (nonatomic, strong) SSShortVideoBelowLeftContainerViewManager *belowLeftContainerViewManager;
+- (id)initWitVcContext:(id)context controlViewContext:(id)control
+  videoManagerContext:(id)manager externContextModel:(id)external;
+- (void)setShortVideoDataModel:(id)model;
+- (void)didDisplay;
+- (void)requestCoordinatedLeftContainerLayoutRefresh;
 @end

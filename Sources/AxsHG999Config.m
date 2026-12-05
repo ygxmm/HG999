@@ -45,6 +45,8 @@ static void axs_hg999_preferencesDidChange(CFNotificationCenterRef center, void 
     self.snapshot = axs_hg999_readPreferences();
     dispatch_async(dispatch_get_main_queue(), ^{
         [[NSNotificationCenter defaultCenter] postNotificationName:AxsHG999PreferencesChanged object:self];
+        // 包含主开关及外部偏好变更，统一在主队列重新核对首页显隐。
+        axs_hg999_refreshHomeElementVisibility();
     });
 }
 

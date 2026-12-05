@@ -167,7 +167,12 @@ checks = {
     ]) and "FQVShortVideoVPlayerControlView" not in mute and "SSShortVideoOutterSeriesInfoView" not in mute,
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
     "全部具体 Hook 类和 selector 只有一个注册位置": (
-        len(hooks) == len(scoped_classes) == 33 and sum(registered.values()) == 68
+        len(hooks) == len(scoped_classes) == 36 and sum(registered.values()) == 73
+        and registered['SSShortVideoBelowLeftContainerViewManager', '-', 'shouldAddAiUsageView'] == 1
+        and registered['SSShortVideoRcmdReasonViewManager', '-', 'shouldDisplayRcmdReasonView'] == 1
+        and registered['SSShortVideoInsertDecorationViewManager', '-', 'initWitVcContext:controlViewContext:videoManagerContext:externContextModel:'] == 1
+        and registered['SSShortVideoInsertDecorationViewManager', '-', 'setShortVideoDataModel:'] == 1
+        and registered['SSShortVideoInsertDecorationViewManager', '-', 'didDisplay'] == 1
         and registered['FQVShortVideoVPlayerControlView', '-', 'layoutSubviews'] == 1
         and registered['FQVShortVideoListVCLandscapeComponent', '-', 'didExitFullscreen'] == 1
         and registered['MPNowPlayingInfoCenter', '-', 'setNowPlayingInfo:'] == 1

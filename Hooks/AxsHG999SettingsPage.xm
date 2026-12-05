@@ -69,7 +69,7 @@ static const NSInteger AxsHG999BooleanOptionCount = AxsHG999DynamicIslandOptionR
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == 1) return 2;
+    if (section == 1) return 3;
     return section == 0 ? AxsHG999BooleanOptionCount : 0;
 }
 
@@ -95,12 +95,13 @@ static const NSInteger AxsHG999BooleanOptionCount = AxsHG999DynamicIslandOptionR
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.section == 1 && (indexPath.row == 0 || indexPath.row == 1)) {
+    if (indexPath.section == 1 && indexPath.row >= 0 && indexPath.row < 3) {
         static NSString * const entryID = @"AxsHG999.barHiddenEntry";
         UITableViewCell *entry = [tableView dequeueReusableCellWithIdentifier:entryID];
         if (!entry) entry = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
                                                   reuseIdentifier:entryID];
-        entry.textLabel.text = indexPath.row == 0 ? @"底栏隐藏" : @"顶栏隐藏";
+        entry.textLabel.text = indexPath.row == 0 ? @"底栏隐藏"
+            : (indexPath.row == 1 ? @"顶栏隐藏" : @"隐藏首页");
         entry.textLabel.textColor = UIColor.labelColor;
         entry.backgroundColor = UIColor.clearColor;
         entry.contentView.backgroundColor = UIColor.clearColor;
@@ -110,7 +111,7 @@ static const NSInteger AxsHG999BooleanOptionCount = AxsHG999DynamicIslandOptionR
         entry.backgroundView.layer.masksToBounds = YES;
         entry.backgroundView.layer.maskedCorners = indexPath.row == 0
             ? kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner
-            : kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+            : (indexPath.row == 2 ? kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner : 0);
         entry.accessoryView = nil;
         entry.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return entry;
@@ -186,11 +187,16 @@ static const NSInteger AxsHG999BooleanOptionCount = AxsHG999DynamicIslandOptionR
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section != 1 || (indexPath.row != 0 && indexPath.row != 1) ||
+    if (indexPath.section != 1 || indexPath.row < 0 || indexPath.row >= 3 ||
         self.navigationController.topViewController != self) return;
-    AxsHG999TabBarSettingsViewController *page = indexPath.row == 0
-        ? [[AxsHG999TabBarSettingsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped]
-        : [[AxsHG999TopBarSettingsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    AxsHG999SettingsViewController *page;
+    if (indexPath.row == 0) {
+        page = [[AxsHG999TabBarSettingsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    } else if (indexPath.row == 1) {
+        page = [[AxsHG999TopBarSettingsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    } else {
+        page = [[AxsHG999HomeSettingsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    }
     [self.navigationController pushViewController:page animated:YES];
 }
 

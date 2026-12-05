@@ -46,9 +46,23 @@ UIColor *axs_hg999_settingsCardColor(void);
 @interface AxsHG999TopBarSettingsViewController : AxsHG999TabBarSettingsViewController
 @end
 
+@interface AxsHG999HomeSettingsViewController : AxsHG999SettingsViewController
+@end
+
 #if defined(__cplusplus)
 extern "C" {
 #endif
+
+// 原始配置供设置页回显；不带 is 的有效函数同时检查插件主开关。
+BOOL axs_hg999_isHideHomeAuthorDeclarationEnabled(void);
+BOOL axs_hg999_hideHomeAuthorDeclarationEnabled(void);
+BOOL axs_hg999_setHideHomeAuthorDeclarationEnabled(BOOL enabled);
+BOOL axs_hg999_isHideHomeRankBannerEnabled(void);
+BOOL axs_hg999_hideHomeRankBannerEnabled(void);
+BOOL axs_hg999_setHideHomeRankBannerEnabled(BOOL enabled);
+void axs_hg999_refreshHomeElementVisibility(void);
+// 共用既有首页选中列表归属，不依赖全屏开关。
+BOOL axs_hg999_homeElementContextIsSelected(id context);
 
 BOOL axs_hg999_isVideoFullscreenEnabled(void);
 BOOL axs_hg999_setVideoFullscreenEnabled(BOOL enabled);

@@ -139,6 +139,14 @@ static FQVShortVideoListPlayer *axs_hg999_listPlayerForController(UIViewControll
         [player respondsToSelector:@selector(viewController)] && player.viewController == controller ? player : nil;
 }
 
+// 首页显隐复用同一归属判定，不把该功能绑定到全屏或底栏设置。
+BOOL axs_hg999_homeElementContextIsSelected(id context) {
+    if (![NSThread isMainThread] || !context) return NO;
+    UIViewController *list = axs_hg999_findActiveHomeFeedListController(
+        axs_hg999_homePortraitFeedController());
+    return list && context == axs_hg999_listPlayerForController(list);
+}
+
 // 只认该列表实际持有且仍作为 uiContext 的原生组件，不改其 portrait/landscape 缓存。
 static FQVShortVideoListVCUIComponent *axs_hg999_uiComponentForList(UIViewController *controller) {
     FQVShortVideoListPlayer *player = axs_hg999_listPlayerForController(controller);
@@ -455,6 +463,8 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
 
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
+    // 从设置返回或切换首页分类后，按实际选中列表刷新；不依赖全屏功能。
+    axs_hg999_refreshHomeElementVisibility();
     UIViewController *listController = (UIViewController *)self;
     SSTabBarController *root = axs_hg999_rootTabBarController();
     if (root && axs_hg999_visibleShortVideoListForAdRefresh(root) == listController) {
@@ -472,6 +482,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
 
 - (void)viewDidDisappear:(BOOL)animated {
     %orig;
+    axs_hg999_refreshHomeElementVisibility();
     // 导航栈已离开此列表后，收回其可见 cell 的插件几何；旧 owner 不再保留快照。
     axs_hg999_refreshVisiblePlayerRenderCells((UIViewController *)self);
 }

@@ -122,6 +122,48 @@ BOOL axs_hg999_setDynamicIslandBlocked(BOOL blocked) {
     return axs_hg999_writeBooleanPreference(axs_hg999_blockDynamicIslandKey, blocked);
 }
 
+// 首页两项独立保存，不继承旧全屏键；界面读原始值，Hook 读含主开关的有效值。
+static NSString * const axs_hg999_hideHomeAuthorDeclarationKey = @"hide_home_author_declaration";
+static NSString * const axs_hg999_hideHomeRankBannerKey = @"hide_home_rank_banner";
+
+BOOL axs_hg999_isHideHomeAuthorDeclarationEnabled(void) {
+    id value = [[AxsHG999Config axs_hg999_shared]
+        axs_hg999_valueForKey:axs_hg999_hideHomeAuthorDeclarationKey defaultValue:@NO];
+    return [value isKindOfClass:NSNumber.class] && [value boolValue];
+}
+
+BOOL axs_hg999_hideHomeAuthorDeclarationEnabled(void) {
+    return [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
+        axs_hg999_isHideHomeAuthorDeclarationEnabled();
+}
+
+BOOL axs_hg999_setHideHomeAuthorDeclarationEnabled(BOOL enabled) {
+    if (!axs_hg999_writeBooleanPreference(axs_hg999_hideHomeAuthorDeclarationKey, enabled)) {
+        return NO;
+    }
+    axs_hg999_refreshHomeElementVisibility();
+    return YES;
+}
+
+BOOL axs_hg999_isHideHomeRankBannerEnabled(void) {
+    id value = [[AxsHG999Config axs_hg999_shared]
+        axs_hg999_valueForKey:axs_hg999_hideHomeRankBannerKey defaultValue:@NO];
+    return [value isKindOfClass:NSNumber.class] && [value boolValue];
+}
+
+BOOL axs_hg999_hideHomeRankBannerEnabled(void) {
+    return [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
+        axs_hg999_isHideHomeRankBannerEnabled();
+}
+
+BOOL axs_hg999_setHideHomeRankBannerEnabled(BOOL enabled) {
+    if (!axs_hg999_writeBooleanPreference(axs_hg999_hideHomeRankBannerKey, enabled)) {
+        return NO;
+    }
+    axs_hg999_refreshHomeElementVisibility();
+    return YES;
+}
+
 // 按红果当前选中的标签页和样式参数重新应用原生底栏外观。
 void axs_hg999_refreshVideoTabBarAppearance(void) {
     void (^refresh)(void) = ^{
