@@ -592,6 +592,8 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @class SSShortVideoAboveLeftContainerViewManager;
 @class SSShortVideoBelowLeftContainerViewManager;
 @class SSShortVideoRcmdReasonViewManager;
+@class SSShortVideoSubscribeCardManager;
+@class SSShortVideoSubscribeBar;
 
 @interface SSShortVideoBaseInfoViewHandler : FQVShortVideoBaseHandler
 @property (nonatomic, strong) SSShortVideoInsertDecorationViewManager *decorationViewManager;
@@ -607,7 +609,19 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @interface SSShortVideoPrivateInsertViewBaseManager : NSObject
 @property (nonatomic, weak) id vcContext;
 @property (nonatomic, weak) UIView *controlViewContext;
+@property (nonatomic, weak) id videoManagerContext;
 @property (nonatomic, assign) id videoDataModel;
+@end
+
+@interface SSShortVideoSubscribeBar : UIView
+@property (nonatomic, assign) id videoDataModel;
+@end
+
+@interface SSShortVideoSubscribeCardManager : NSObject
+@property (nonatomic, assign) id model;
+@property (nonatomic, weak) id vcContext;
+@property (nonatomic, weak) UIView *controlViewContext;
+@property (nonatomic, strong) SSShortVideoSubscribeBar *appointmentBar;
 @end
 
 @interface SSShortVideoRcmdReasonModel : NSObject
@@ -627,6 +641,9 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 
 @interface SSShortVideoAboveLeftContainerViewManager : SSShortVideoPrivateInsertViewBaseManager
 @property (nonatomic, strong) SSShortVideoRcmdReasonViewManager *rcmdReasonViewManager;
+@property (nonatomic, assign) SSShortVideoSubscribeCardManager *subscribeCardManager;
+- (BOOL)subscribeCardIsShowing;
+- (void)updateLayoutForContainerView;
 - (void)refreshRcmdReasonView;
 @end
 
@@ -638,6 +655,7 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @interface SSShortVideoInsertDecorationViewManager : FQVShortVideoBaseHandler
 @property (nonatomic, weak) id vcContext;
 @property (nonatomic, weak) UIView *controlViewContext;
+@property (nonatomic, weak) id videoManagerContext;
 @property (nonatomic, assign) id videoDataModel;
 @property (nonatomic, strong) SSShortVideoAboveLeftContainerViewManager *aboveLeftContainerViewManager;
 @property (nonatomic, strong) SSShortVideoBelowLeftContainerViewManager *belowLeftContainerViewManager;

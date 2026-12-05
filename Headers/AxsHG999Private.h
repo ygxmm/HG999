@@ -60,6 +60,9 @@ BOOL axs_hg999_setHideHomeAuthorDeclarationEnabled(BOOL enabled);
 BOOL axs_hg999_isHideHomeRankBannerEnabled(void);
 BOOL axs_hg999_hideHomeRankBannerEnabled(void);
 BOOL axs_hg999_setHideHomeRankBannerEnabled(BOOL enabled);
+BOOL axs_hg999_isHideHomeSeriesBannerEnabled(void);
+BOOL axs_hg999_hideHomeSeriesBannerEnabled(void);
+BOOL axs_hg999_setHideHomeSeriesBannerEnabled(BOOL enabled);
 void axs_hg999_refreshHomeElementVisibility(void);
 // 共用既有首页选中列表归属，不依赖全屏开关。
 BOOL axs_hg999_homeElementContextIsSelected(id context);

@@ -26,6 +26,7 @@ int main(int argc, char **argv) {
     for (int master = 0; master <= 1; ++master)
     for (int author = 0; author <= 1; ++author)
     for (int rank = 0; rank <= 1; ++rank)
+    for (int series = 0; series <= 1; ++series)
     for (int native = 0; native <= 1; ++native)
     for (int home = 0; home <= 1; ++home)
     for (int recognized = 0; recognized <= 1; ++recognized) {
@@ -33,6 +34,8 @@ int main(int argc, char **argv) {
                == (bool)(native && !(master && author && home)));
         assert(axs_hg999_homeElementShouldDisplay(native, master && rank, home, recognized)
                == (bool)(native && !(master && rank && home && recognized)));
+        assert(axs_hg999_homeElementShouldDisplay(native, master && series, home, true)
+               == (bool)(native && !(master && series && home)));
         ++setting_cases;
     }
 
@@ -54,20 +57,20 @@ int main(int argc, char **argv) {
         ++rank_cases;
     }
     unsigned restoration_cases = 0;
-    for (unsigned long pending = 0; pending <= 3; ++pending)
-    for (unsigned long ready = 0; ready <= 3; ++ready) {
+    for (unsigned long pending = 0; pending <= 7; ++pending)
+    for (unsigned long ready = 0; ready <= 7; ++ready) {
         const unsigned long actual = axs_hg999_homePendingAfterRefreshBegins(pending, ready);
         assert(actual == (pending & ~ready));
         assert((actual & ~ready) == (pending & ~ready));
         ++restoration_cases;
     }
-    /* 原先两项隐藏，作者暂未就绪：只消费已刷新的榜单位，作者保留待恢复。 */
-    unsigned long pending = 3;
-    pending = axs_hg999_homePendingAfterRefreshBegins(pending, 2);
-    assert(pending == 1);
-    pending = axs_hg999_homePendingAfterRefreshBegins(pending, 1);
-    pending |= 1; /* 原生刷新期间 gate 再次否决，新标记不得被返回后覆盖。 */
-    assert(pending == 1);
+    /* 作者和榜单可恢复时先消费；预约条 manager 未就绪的恢复位必须保留。 */
+    unsigned long pending = 7;
+    pending = axs_hg999_homePendingAfterRefreshBegins(pending, 3);
+    assert(pending == 4);
+    pending = axs_hg999_homePendingAfterRefreshBegins(pending, 4);
+    pending |= 4; /* 原生刷新期间 gate 再次否决，新恢复位不能被返回后的旧记账覆盖。 */
+    assert(pending == 4);
     printf("PASS production C: %u visibility, %u independent/master, %u rank recognition, %u restoration cases\n",
            display_cases, setting_cases, rank_cases, restoration_cases);
     return 0;

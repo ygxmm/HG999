@@ -16,7 +16,7 @@
 | 启动静音 | 默认关闭。开启后在下次冷启动时先静音。 |
 | 屏蔽上灵动岛 | 默认关闭。开启时屏蔽红果实时活动和系统播放卡片，覆盖灵动岛、锁屏和控制中心。关闭后按红果原生播放和活动条件显示。 |
 
-- **隐藏首页：** 分类内第一项「隐藏作者声明」、第二项「隐藏榜单横条」，默认均关闭，独立保存为 `hide_home_author_declaration`、`hide_home_rank_banner`，不继承旧全屏合并键。设置页始终回显各自原始值；实际显隐条件同时受插件主开关控制，关闭主开关不清除两项选择。
+- **隐藏首页：** 分类内第一项「隐藏作者声明」、第二项「隐藏榜单横条」、第三项「隐藏系列剧横条」，均默认关闭并分别保存为 `hide_home_author_declaration`、`hide_home_rank_banner`、`hide_home_series_follow_banner`，不继承旧全屏合并键。设置页回显各自原始值；实际显隐条件受插件主开关控制，关闭主开关不清除选择。AI 声明仍归「隐藏作者声明」项，不另设开关；`SSShortVideoAiUsageView` 专用 gate 按 view 而非文案判断，可覆盖不同 AI 提示文字；各变体的实际映射尚未动态验证。
 - **设置外观：** HG999 入口和子页跟随红果原生浅色、深色外观，不单独保存主题。
 - **注入范围：** `AxsHG999.plist` 仅匹配 `com.phoenix.video`。设置列表由单一 `%hook SSSettingViewController` 扩展；视频底栏外观通过独立 Hook 模块处理。
 
@@ -27,8 +27,8 @@
 - `Hooks/AxsHG999Main.xm`：初始化配置模块。
 - `Hooks/AxsHG999SettingsEntry.xm`：只把入口插到第一组首行，并且按原生分组身份、section 和 row 正常参与排序与滚动；不增加 section、不作为 tableHeader。
 - `Hooks/AxsHG999SettingsPage.xm`：六个标准 `UISwitch` 和「底栏隐藏」「顶栏隐藏」「隐藏首页」入口。保存失败时回退开关。
-- `Sources/AxsHG999HomeSettings.m`：「隐藏首页」子页，沿用 HG999 导航和原生橙色开关、动态圆角卡片；保存失败回读对应原始配置恢复，不影响另一个开关。Makefile 的 `Sources/*.m` wildcard 自动编入，无需新增构建项。
-- `Hooks/AxsHG999HomeElements.xm`：作者声明和榜单各在一个原生业务 gate 上追加否决，保留原生 `NO`。只处理实际选中首页列表，核对 control→handler→decoration owner 与当前视频；榜单还须分类模型的非空 `videoId` 与当前视频一致，类型为 `(recType=9,dataType=1)` 且 URL 的 scheme/host 精确匹配 `sslocal/mainRank`（空路径或 `/`）。未知/缺失身份、其他推荐理由均透传。弱注册 owner，设置、绑定、列表出现/退出共用主线程合并刷新，逐项消费待恢复位；不写 hidden/frame/model，不强制显示原生已隐藏的元素。
+- `Sources/AxsHG999HomeSettings.m`：「隐藏首页」子页，沿用 HG999 导航和原生橙色开关、动态圆角卡片；三项分别保存，失败时回读对应原始配置恢复，不影响其他开关。AI 声明仍归作者声明项，由 `SSShortVideoAiUsageView` 专用 gate 按 view 而非文案判断；各变体的实际映射尚未动态验证。Makefile 的 `Sources/*.m` wildcard 自动编入，无需新增构建项。
+- `Hooks/AxsHG999HomeElements.xm`：作者声明、榜单及系列剧条分别在各自原生业务 gate 上追加否决，保留原生 `NO`。系列横条对应的静态候选为 `SSShortVideoSubscribeCardManager.appointmentBar`（含图标、标题、预约文字和竖分隔线），使用 above-left `subscribeCardIsShowing` gate、校验当前视频绑定，并经 `updateLayoutForContainerView` 加 owner 协调刷新。由于探针时目标窗口无可见首页，截图文案与 appointmentBar 的实际运行时映射、native gate 覆盖及是否无占位仍待真机验证。榜单仍以 `(9,1)+sslocal/mainRank+当前 videoId` 精确识别；未知/缺失身份和其他推荐内容透传。三个开关复用所选首页列表判定、弱 owner、主队列合并刷新及逐项恢复，不写 hidden/frame/model。
 - `Headers/AxsHG999HomeElementPolicy.h`：实际生产使用的纯 C 否决、榜单类型白名单与逐项恢复记账策略，供主机直接编译测试。
 - `Hooks/AxsHG999DynamicIsland.xm`：在红果进程屏蔽 Now Playing 信息和原生活动请求。开启时清理红果已显示的卡片，关闭后由当前播放源和原生活动流程恢复发布。
 - `Hooks/AxsHG999VideoFullscreen.xm`：按根 `customTabBar` 实例处理透明背景。根标签完成原生外观更新后，通知直播预览重新核对位置。
@@ -36,7 +36,7 @@
 - `Hooks/AxsHG999LiveFilter.xm`：竖滑插页/混合流、双列推荐、明确的商城直播区块、独立直播列表、我的和演员搜索。沿用原生展示入口，不生成零项直播分页或强退已进入的直播间。
 - `Hooks/AxsHG999LivePreviewLayout.xm`：只处理能确认归属的直播预览互动容器。与同窗可见底栏重叠时保留原生底边距上移；不移动直播画面。未知样式或没有底栏时不应用。
 - `Hooks/AxsHG999FullscreenLayout.xm`：按 CategoryListContainer 当前选中的首页内层列表定位；只依据素材模型宽高扩展竖屏 section/cell/player，横屏与尺寸未知保持原生比例；首页短视频 list 的 `viewDidAppear:` 在回切时刷新活动列表和可见 renderer。另在 `FQVShortVideoListPageSectionController.numberOfItems` 单一入口识别显式 BDAD 插页模型；过滤开关适用于所有 `FQVShortVideoListViewController` 列表，通过 section 返回 0 项而不删除或重排 ViewModel 数据。
-- `Sources/AxsHG999FullscreenSetting.m`：独立保存功能开关和底栏项目隐藏设置。全屏、透明沿用兼容逻辑，底栏隐藏键按原生 `SSTabBarButtonItem.type` 区分。首页两项额外提供原始 getter、含主开关的有效函数及独立 setter；保存成功后调用 `axs_hg999_refreshHomeElementVisibility()`，配置重载（含主开关变更）也在主队列调用同一入口，显隐 Hook 负责该函数的唯一实现。
+- `Sources/AxsHG999FullscreenSetting.m`：独立保存功能开关和底栏项目隐藏设置。全屏、透明沿用兼容逻辑，底栏隐藏键按原生 `SSTabBarButtonItem.type` 区分。首页三项提供原始 getter、含主开关的有效函数及独立 setter；保存成功后调用 `axs_hg999_refreshHomeElementVisibility()`，配置重载（含主开关变更）也在主队列调用同一入口，显隐 Hook 负责该函数的唯一实现。
 - `Sources/AxsHG999TabBarSettings.m`：「底栏隐藏」子页，按当前原生项目列出独立开关，标题只用于显示；通常对应首页、剧场、商城、我的，原生增减/重排后仍按 type 保存。
 - `Sources/AxsHG999TabBarItems.m`：只调整根栏登记按钮的显隐及横向槽位，剩余项目均分居中。保留纵向位置、原生缩放、点击 block、模型数组及选页关系；隐藏当前项不切页、全隐藏不改变栏高，关闭时条件恢复本模块改动。接入现有唯一底栏事务，重建前撤回旧状态，不叠第二个布局 Hook。
 - `Headers/AxsHG999TabBarItemPolicy.h`：生产使用的纯 C 显隐/居中策略，由 `Tests/check_tabbar_items.py` 编译并穷举验证。

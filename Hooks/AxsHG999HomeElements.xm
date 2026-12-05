@@ -6,6 +6,7 @@ static char axs_hg999_homeSuppressedElementsKey;
 static char axs_hg999_homeRefreshingOwnerKey;
 static const NSUInteger AxsHG999HomeAuthorBit = 1u << 0;
 static const NSUInteger AxsHG999HomeRankBit = 1u << 1;
+static const NSUInteger AxsHG999HomeSeriesBannerBit = 1u << 2;
 
 static NSHashTable *axs_hg999_homeElementOwners(void) {
     static NSHashTable *owners;
@@ -55,6 +56,27 @@ static SSShortVideoInsertDecorationViewManager *axs_hg999_boundHomeAuthorOwner(
     if (!owner || ![owner respondsToSelector:@selector(belowLeftContainerViewManager)] ||
         owner.belowLeftContainerViewManager != manager ||
         manager.vcContext != owner.vcContext || manager.videoDataModel != owner.videoDataModel) return nil;
+    return owner;
+}
+
+static SSShortVideoInsertDecorationViewManager *axs_hg999_boundHomeSeriesSubscribeOwner(
+    SSShortVideoAboveLeftContainerViewManager *above) {
+    if (![NSThread isMainThread] ||
+        ![above isKindOfClass:objc_lookUpClass("SSShortVideoAboveLeftContainerViewManager")] ||
+        ![above respondsToSelector:@selector(subscribeCardManager)]) return nil;
+    SSShortVideoInsertDecorationViewManager *owner =
+        axs_hg999_homeOwnerForControl(above.controlViewContext);
+    if (!owner || ![owner respondsToSelector:@selector(aboveLeftContainerViewManager)] ||
+        owner.aboveLeftContainerViewManager != above || above.vcContext != owner.vcContext ||
+        above.videoDataModel != owner.videoDataModel) return nil;
+    id rawManager = above.subscribeCardManager;
+    if (![rawManager isKindOfClass:objc_lookUpClass("SSShortVideoSubscribeCardManager")]) return nil;
+    SSShortVideoSubscribeCardManager *subscribe = rawManager;
+    if (subscribe.model != owner.videoDataModel || subscribe.vcContext != owner.vcContext ||
+        subscribe.controlViewContext != owner.controlViewContext) return nil;
+    SSShortVideoSubscribeBar *bar = subscribe.appointmentBar;
+    if (![bar isKindOfClass:objc_lookUpClass("SSShortVideoSubscribeBar")] ||
+        bar.videoDataModel != owner.videoDataModel) return nil;
     return owner;
 }
 
@@ -115,13 +137,16 @@ static void axs_hg999_refreshHomeElementOwner(SSShortVideoInsertDecorationViewMa
     NSUInteger old = previous.unsignedIntegerValue;
     BOOL refreshAuthor = (home && axs_hg999_hideHomeAuthorDeclarationEnabled()) || (old & AxsHG999HomeAuthorBit);
     BOOL refreshRank = (home && axs_hg999_hideHomeRankBannerEnabled()) || (old & AxsHG999HomeRankBit);
-    if (!refreshAuthor && !refreshRank) return;
+    BOOL refreshSeries = (home && axs_hg999_hideHomeSeriesBannerEnabled()) ||
+        (old & AxsHG999HomeSeriesBannerBit);
+    if (!refreshAuthor && !refreshRank && !refreshSeries) return;
     objc_setAssociatedObject(owner, &axs_hg999_homeRefreshingOwnerKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     @try {
         BOOL refreshed = NO;
         SSShortVideoBelowLeftContainerViewManager *below = owner.belowLeftContainerViewManager;
-        if (refreshAuthor && axs_hg999_boundHomeAuthorOwner(below) == owner &&
-            [below respondsToSelector:@selector(updateSubViews)]) {
+        BOOL belowBound = axs_hg999_boundHomeAuthorOwner(below) == owner &&
+            [below respondsToSelector:@selector(updateSubViews)];
+        if (refreshAuthor && belowBound) {
             NSNumber *pending = objc_getAssociatedObject(owner, &axs_hg999_homeSuppressedElementsKey);
             objc_setAssociatedObject(owner, &axs_hg999_homeSuppressedElementsKey,
                 @(axs_hg999_homePendingAfterRefreshBegins(pending.unsignedIntegerValue, AxsHG999HomeAuthorBit)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -129,6 +154,15 @@ static void axs_hg999_refreshHomeElementOwner(SSShortVideoInsertDecorationViewMa
             refreshed = YES;
         }
         SSShortVideoAboveLeftContainerViewManager *above = owner.aboveLeftContainerViewManager;
+        BOOL seriesBound = axs_hg999_boundHomeSeriesSubscribeOwner(above) == owner &&
+            [above respondsToSelector:@selector(updateLayoutForContainerView)];
+        if (refreshSeries && seriesBound) {
+            NSNumber *pending = objc_getAssociatedObject(owner, &axs_hg999_homeSuppressedElementsKey);
+            objc_setAssociatedObject(owner, &axs_hg999_homeSuppressedElementsKey,
+                @(axs_hg999_homePendingAfterRefreshBegins(pending.unsignedIntegerValue, AxsHG999HomeSeriesBannerBit)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [above updateLayoutForContainerView];
+            refreshed = YES;
+        }
         if (refreshRank && above.vcContext == owner.vcContext &&
             above.controlViewContext == owner.controlViewContext && above.videoDataModel == owner.videoDataModel &&
             [above respondsToSelector:@selector(refreshRcmdReasonView)]) {
@@ -171,6 +205,19 @@ void axs_hg999_refreshHomeElementVisibility(void) {
     BOOL homeBound = owner && axs_hg999_homeElementContextIsSelected(owner.vcContext);
     BOOL display = axs_hg999_homeElementShouldDisplay(nativeDisplay, configured, homeBound, YES);
     if (nativeDisplay && !display) axs_hg999_markHomeElementSuppressed(owner, AxsHG999HomeAuthorBit);
+    return display;
+}
+%end
+
+%hook SSShortVideoAboveLeftContainerViewManager
+- (BOOL)subscribeCardIsShowing {
+    BOOL nativeDisplay = %orig;
+    BOOL configured = axs_hg999_hideHomeSeriesBannerEnabled();
+    if (!nativeDisplay || !configured) return nativeDisplay;
+    SSShortVideoInsertDecorationViewManager *owner = axs_hg999_boundHomeSeriesSubscribeOwner(self);
+    BOOL homeBound = owner && axs_hg999_homeElementContextIsSelected(owner.vcContext);
+    BOOL display = axs_hg999_homeElementShouldDisplay(nativeDisplay, configured, homeBound, YES);
+    if (nativeDisplay && !display) axs_hg999_markHomeElementSuppressed(owner, AxsHG999HomeSeriesBannerBit);
     return display;
 }
 %end
