@@ -17,7 +17,6 @@ FOUNDATION_EXPORT NSString * const AxsHG999PreferencesChanged;
 extern "C" {
 #endif
 
-NSString *axs_hg999_resourcePath(NSString *rootfsPath);
 NSString *axs_hg999_preferencesPath(void);
 NSDictionary *axs_hg999_readPreferences(void);
 BOOL axs_hg999_writePreference(NSString *key, id value, NSError **error);

@@ -19,6 +19,7 @@ assert 'license ? @"MIT License" : axs_hg999_packageVersion()' in page
 assert 'axs_hg999_showAboutDialog(self, indexPath.row == AxsHG999LicenseRow)' in page
 assert 'AXS_HG999_PACKAGE_VERSION=$(THEOS_PACKAGE_BASE_VERSION)' in makefile
 assert 'axs_hg999_packageVersion()' in dialog and '本插件代码由 AI 编写。' in dialog
+assert '维护者：ygxmm' in dialog and 'Copyright (c) 2026 ygxmm\n' in license_text
 assert 'https://github.com/ygxmm/HG999' in dialog and 'openURL:url options:@{}' in dialog
 assert 'UIModalPresentationOverFullScreen' in dialog and 'presenter.presentedViewController' in dialog
 assert 'scroll.contentLayoutGuide' in dialog and 'header addArrangedSubview:date' in dialog

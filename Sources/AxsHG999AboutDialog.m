@@ -9,7 +9,7 @@ static NSString * const AxsHG999LicenseDate = @"2026-12-05";
 // 保留 LICENSE 原文，独立 dylib 也能离线显示。
 static NSString * const AxsHG999LicenseText =
     @"MIT License\n\n"
-    @"Copyright (c) 2026 Axs\n\n"
+    @"Copyright (c) 2026 ygxmm\n\n"
     @"Permission is hereby granted, free of charge, to any person obtaining a copy\n"
     @"of this software and associated documentation files (the \"Software\"), to deal\n"
     @"in the Software without restriction, including without limitation the rights\n"
@@ -97,6 +97,7 @@ static UIStackView *axs_hg999_aboutStack(NSArray<UIView *> *items, CGFloat spaci
     UIStackView *identity = axs_hg999_aboutStack(@[
         axs_hg999_aboutLabel(@"HG999 · 红果短剧插件", UIFontTextStyleHeadline, UIColor.labelColor),
         axs_hg999_aboutLabel(version, UIFontTextStyleSubheadline, UIColor.secondaryLabelColor),
+        axs_hg999_aboutLabel(@"维护者：ygxmm", UIFontTextStyleSubheadline, UIColor.secondaryLabelColor),
     ], 4.0);
     UIStackView *credit = axs_hg999_aboutStack(@[
         axs_hg999_aboutLabel(@"开发说明", UIFontTextStyleHeadline, UIColor.labelColor),

@@ -20,9 +20,20 @@ VERSION = "5.2.0-123"
 SHA = "a" * 40
 
 
-def fat_dylib(subtypes=(0, 2)):
-    slices = [struct.pack("<IIIIIIII", 0xFEEDFACF, 0x100000C, subtype, 6, 0, 0, 0, 0)
-              for subtype in subtypes]
+def load_dylib(path, cmd=0xc):
+    name = path.encode() + b"\0"
+    size = (24 + len(name) + 7) & ~7
+    return struct.pack("<6I", cmd, size, 24, 0, 0, 0) + name.ljust(size - 24, b"\0")
+
+
+def fat_dylib(subtypes=(0, 2), *, variant="rootful", arm64e_extra=b""):
+    slices = []
+    for subtype in subtypes:
+        commands = [load_dylib(collector.SUBSTRATE[variant])]
+        if subtype == 2 and arm64e_extra:
+            commands.append(arm64e_extra)
+        body = b"".join(commands)
+        slices.append(struct.pack("<8I", 0xFEEDFACF, 0x100000C, subtype, 6, len(commands), len(body), 0, 0) + body)
     offset = 8 + len(slices) * 20
     table = b""
     for subtype, data in zip(subtypes, slices):
@@ -38,17 +49,17 @@ class ArtifactTests(unittest.TestCase):
         self.root = Path(self.temp.name)
 
     def package(self, variant, *, architecture=None, version=VERSION, directory=None, filter_value=None, dylib=None,
-                package_name=collector.PACKAGE):
+                package_name=collector.PACKAGE, author=collector.CREDIT):
         arch, install_dir = collector.SCHEMES[variant]
         tree = self.root / (variant + "-tree")
         control = tree / "DEBIAN"
         control.mkdir(parents=True, exist_ok=True)
         (control / "control").write_text(
             f"Package: {package_name}\nVersion: {version}\nArchitecture: {architecture or arch}\n"
-            "Maintainer: Artifact Tests <tests@example.invalid>\nDescription: synthetic fixture\n")
+            f"Author: {author}\nMaintainer: {collector.CREDIT}\nDescription: synthetic fixture\n")
         destination = tree / (directory or install_dir)
         destination.mkdir(parents=True, exist_ok=True)
-        (destination / "AxsHG999.dylib").write_bytes(dylib if dylib is not None else fat_dylib())
+        (destination / "AxsHG999.dylib").write_bytes(dylib if dylib is not None else fat_dylib(variant=variant))
         (destination / "AxsHG999.plist").write_bytes(plistlib.dumps(
             filter_value if filter_value is not None else collector.FILTER))
         packages = self.root / (variant + "-packages")
@@ -64,10 +75,23 @@ class ArtifactTests(unittest.TestCase):
                 facts, dylib = collector.inspect_deb(self.package(variant), variant, VERSION)
                 self.assertEqual(facts["architecture"], arch)
                 self.assertEqual(facts["install_directory"], directory)
-                self.assertEqual(dylib, fat_dylib())
+                self.assertEqual(facts["author"], "ygxmm")
+                self.assertEqual(facts["maintainer"], "ygxmm")
+                self.assertEqual(dylib, fat_dylib(variant=variant))
+
+    def test_reject_unexpected_roothide_runtime_in_one_slice(self):
+        binary = fat_dylib(variant="roothide", arm64e_extra=load_dylib("@loader_path/.jbroot/usr/lib/libroothide.dylib"))
+        deb = self.package("roothide", dylib=binary)
+        with self.assertRaisesRegex(ValueError, "roothide arm64e:.*libroothide"):
+            collector.inspect_deb(deb, "roothide", VERSION)
+
+    def test_reject_roothide_linkage_for_rootful_asset(self):
+        with self.assertRaisesRegex(ValueError, "unexpected dylib dependency"):
+            collector.inspect_imports(fat_dylib(variant="roothide"), "rootful")
 
     def test_reject_wrong_metadata(self):
-        for kwargs in ({"architecture": "iphoneos-arm"}, {"version": "5.2.0-122"}, {"package_name": "com.example.other"}):
+        for kwargs in ({"architecture": "iphoneos-arm"}, {"version": "5.2.0-122"},
+                       {"package_name": "com.example.other"}, {"author": "Axs"}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 collector.inspect_deb(self.package("rootless", **kwargs), "rootless", VERSION)
 
@@ -83,7 +107,7 @@ class ArtifactTests(unittest.TestCase):
     def test_reject_invalid_fat(self):
         for binary in (b"not Mach-O", fat_dylib((0,)), fat_dylib((0, 0)), fat_dylib()[:-1]):
             with self.subTest(binary=binary[:8]), self.assertRaises(ValueError):
-                collector.fat_arches(binary)
+                collector.fat_slices(binary)
 
     def collect_three(self):
         original = collector.command

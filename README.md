@@ -1,6 +1,6 @@
 # HG999
 
-HG999 是红果短剧的 iOS 越狱插件，用来调整首页视频画幅、清理推广横条和自定义导航栏。插件代码由 AI 编写，采用 [MIT 许可证](LICENSE)。
+HG999 是红果短剧的 iOS 越狱插件，可调整首页视频画幅、清理推广横条和自定义导航栏。项目由 **ygxmm** 维护，插件代码由 AI 编写，采用 [MIT 许可证](LICENSE)。
 
 [下载最新版](https://github.com/ygxmm/HG999/releases/latest) · [提交反馈](https://github.com/ygxmm/HG999/issues) · [支持项目](docs/SUPPORT.md)
 
@@ -14,7 +14,9 @@ HG999 是红果短剧的 iOS 越狱插件，用来调整首页视频画幅、清
 | Rootless（无根） | `_iphoneos-arm64.deb` |
 | RootHide | `_iphoneos-arm64e.deb` |
 
-三种 DEB 分别编译，均包含 arm64 和 arm64e。发布包以 iOS 15.0 为最低部署版本，目标应用为红果短剧（`com.phoenix.video`）。开发和取证使用红果 `7.4.7.32`。独立的 `AxsHG999.dylib` 原样取自同版 Rootful DEB，供手动部署使用。
+三种 DEB 分别编译，均包含 arm64 和 arm64e。发布包以 iOS 15.0 为最低部署版本，目标应用为红果短剧（`com.phoenix.video`）。开发和取证使用红果 `7.4.7.32`。
+
+使用巨魔（TrollFools）时，选择发布页单独提供的 `AxsHG999.dylib`。它从同版 Rootful DEB 原样提取，依赖 CydiaSubstrate。RootHide 用户通过包管理器安装表中的 RootHide DEB，它依赖该环境提供的 Substrate。
 
 ## 功能
 

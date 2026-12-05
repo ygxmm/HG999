@@ -27,6 +27,13 @@ SCHEMES = {
     "roothide": ("iphoneos-arm64e", BASE),
 }
 FILTER = {"Filter": {"Bundles": ["com.phoenix.video"]}}
+CREDIT = "ygxmm"
+SUBSTRATE = {
+    "rootful": "/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate",
+    "rootless": "@rpath/CydiaSubstrate.framework/CydiaSubstrate",
+    "roothide": "@loader_path/.jbroot/usr/lib/libsubstrate.dylib",
+}
+SYSTEM_LIBS = {"/usr/lib/libobjc.A.dylib", "/usr/lib/libc++.1.dylib", "/usr/lib/libSystem.B.dylib"}
 
 
 def require(condition, message):
@@ -42,8 +49,31 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def fat_arches(data):
-    """Check the FAT table and actual 64-bit MH_DYLIB headers, not just labels."""
+def dylib_imports(data, order):
+    """Read LC_LOAD_* names; an install name or a string in __cstring is not an import."""
+    count, length = struct.unpack_from(order + "II", data, 16)
+    cursor, end = 32, 32 + length
+    require(end <= len(data) and count <= length // 8, "invalid Mach-O load command table")
+    commands = {0xc, 0x80000018, 0x8000001f, 0x20, 0x80000023}
+    imports = []
+    for _ in range(count):
+        require(cursor + 8 <= end, "truncated Mach-O load command")
+        cmd, size = struct.unpack_from(order + "II", data, cursor)
+        require(size >= 8 and size % 8 == 0 and cursor + size <= end, "invalid Mach-O load command size")
+        if cmd in commands:
+            require(size > 24, "truncated dylib import")
+            name_offset = struct.unpack_from(order + "I", data, cursor + 8)[0]
+            require(24 <= name_offset < size, "invalid dylib import name offset")
+            name, nul, _ = data[cursor + name_offset:cursor + size].partition(b"\0")
+            require(nul and name, "invalid dylib import name")
+            imports.append({"path": name.decode("utf-8"), "required": cmd != 0x80000018})
+        cursor += size
+    require(cursor == end, "inconsistent Mach-O load command size")
+    return imports
+
+
+def fat_slices(data):
+    """Check the FAT table, MH_DYLIB headers and imports of both slices."""
     require(len(data) >= 8, "truncated Mach-O")
     formats = {b"\xca\xfe\xba\xbe": (">", False), b"\xbe\xba\xfe\xca": ("<", False),
                b"\xca\xfe\xba\xbf": (">", True), b"\xbf\xba\xfe\xca": ("<", True)}
@@ -54,7 +84,7 @@ def fat_arches(data):
     entry_size = 32 if wide else 20
     table_end = 8 + count * entry_size
     require(len(data) >= table_end, "truncated fat architecture table")
-    names, regions = [], []
+    slices, regions = {}, []
     for i in range(count):
         fields = struct.unpack_from(endian + ("IIQQII" if wide else "IIIII"), data, 8 + i * entry_size)
         cpu, subtype, offset, size, alignment = fields[:5]
@@ -64,23 +94,39 @@ def fat_arches(data):
         require(alignment <= 30 and offset % (1 << alignment) == 0, "invalid fat slice alignment")
         require(all(offset + size <= a or offset >= b for a, b in regions), "overlapping fat slices")
         regions.append((offset, offset + size))
-        thin = data[offset:offset + 32]
+        thin = data[offset:offset + size]
         require(thin[:4] in (b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf"), "slice is not Mach-O 64")
         order = "<" if thin[:4] == b"\xcf\xfa\xed\xfe" else ">"
         inner_cpu, inner_subtype, filetype = struct.unpack_from(order + "III", thin, 4)
         require((inner_cpu, inner_subtype & 0xFFFFFF, filetype) == (cpu, subtype, 6),
                 "fat entry does not match MH_DYLIB slice")
-        names.append("arm64e" if subtype == 2 else "arm64")
-    require(sorted(names) == ["arm64", "arm64e"], "missing or duplicated arm64/arm64e slice")
-    return sorted(names)
+        arch = "arm64e" if subtype == 2 else "arm64"
+        require(arch not in slices, "duplicated Mach-O slice: " + arch)
+        slices[arch] = dylib_imports(thin, order)
+    require(set(slices) == {"arm64", "arm64e"}, "missing arm64/arm64e slice")
+    return slices
+
+
+def inspect_imports(data, variant):
+    slots = fat_slices(data)
+    expected = SUBSTRATE[variant]
+    for arch, imports in slots.items():
+        for item in imports:
+            path = item["path"]
+            require(path == expected or path in SYSTEM_LIBS or path.startswith("/System/Library/Frameworks/"),
+                    f"{variant} {arch}: unexpected dylib dependency {path}")
+        require(sum(item["path"] == expected and item["required"] for item in imports) == 1,
+                f"{variant} {arch}: wrong or missing Substrate dependency")
+    return slots
 
 
 def inspect_deb(deb, variant, version):
     arch, directory = SCHEMES[variant]
     metadata = {field: command("dpkg-deb", "--field", deb, field)
-                for field in ("Package", "Version", "Architecture")}
-    require(metadata == {"Package": PACKAGE, "Version": version, "Architecture": arch},
-            "unexpected DEB metadata: " + repr(metadata))
+                for field in ("Package", "Version", "Architecture", "Author", "Maintainer")}
+    expected = {"Package": PACKAGE, "Version": version, "Architecture": arch,
+                "Author": CREDIT, "Maintainer": CREDIT}
+    require(metadata == expected, "unexpected DEB metadata: " + repr(metadata))
     payload = subprocess.check_output(["dpkg-deb", "--fsys-tarfile", str(deb)])
     regular = {}
     seen = set()
@@ -100,9 +146,11 @@ def inspect_deb(deb, variant, version):
     require(injectables == {dylib_path, plist_path}, "incorrect/additional dylib or plist paths: " + repr(injectables))
     require(plistlib.loads(regular[plist_path]) == FILTER, "injection filter must target only com.phoenix.video")
     dylib = regular[dylib_path]
+    imports = inspect_imports(dylib, variant)
     facts = {"package": PACKAGE, "version": version, "architecture": arch,
+             "author": metadata["Author"], "maintainer": metadata["Maintainer"],
              "install_directory": directory, "dylib_path": dylib_path, "plist_path": plist_path,
-             "filter": FILTER, "mach_o_architectures": fat_arches(dylib),
+             "filter": FILTER, "mach_o_architectures": sorted(imports), "dylib_imports": imports,
              "dylib_sha256": digest(dylib), "plist_sha256": digest(regular[plist_path])}
     return facts, dylib
 
