@@ -32,6 +32,8 @@ extern "C" {
 UITableViewCell *axs_hg999_dequeueNativeSettingCell(UITableView *tableView,
                                                      NSString *reuseIdentifier);
 UIColor *axs_hg999_settingsCardColor(void);
+NSString *axs_hg999_packageVersion(void);
+void axs_hg999_showAboutDialog(UIViewController *presenter, BOOL showLicense);
 #if defined(__cplusplus)
 }
 #endif

@@ -9,7 +9,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = AxsHG999
 AxsHG999_FILES = $(wildcard Hooks/*.xm Sources/*.m)
-AxsHG999_CFLAGS = -fobjc-arc -I./Headers -I./Sources
+AxsHG999_CFLAGS = -fobjc-arc -I./Headers -I./Sources -DAXS_HG999_PACKAGE_VERSION=$(THEOS_PACKAGE_BASE_VERSION)
 AxsHG999_FRAMEWORKS = UIKit Foundation CoreFoundation QuartzCore AVFoundation MediaPlayer
 AxsHG999_LIBRARIES = substrate
 

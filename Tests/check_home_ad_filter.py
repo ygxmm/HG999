@@ -105,7 +105,7 @@ checks["红果圈推广由短视频广告开关接入推荐横条的原生显示
     home.count("- (BOOL)shouldDisplayRcmdReasonView") == 1 and reason_gate.count("%orig") == 1
     and "filterCircle = axs_hg999_isShortVideoAdFilterEnabled()" in reason_gate
     and "axs_hg999_homeElementContextIsSelected(owner.vcContext)" in reason_gate
-    and "self.rcmdReasonModel, owner.videoDataModel, hideRank, filterCircle" in reason_gate)
+    and "self.rcmdReasonModel, owner.videoDataModel, hideRank, filterCircle, hideSeries" in " ".join(reason_gate.split()))
 checks["用同卡模型和圈子标签页区分普通演员资料入口"] = (
     'axs_hg999_homeReasonBelongsToCard(' in reason_match
     and '[host isEqualToString:@"guest_profile"] && axs_hg999_homeHasCircleTab(route)' in reason_match
@@ -115,7 +115,8 @@ checks["用同卡模型和圈子标签页区分普通演员资料入口"] = (
 checks["圈子推广和榜单共享推荐条布局刷新及待恢复位"] = (
     "old & AxsHG999HomeReasonBit" in reason_refresh
     and "axs_hg999_isShortVideoAdFilterEnabled()" in reason_refresh
-    and "axs_hg999_homeReasonMatchesFilters(reason.rcmdReasonModel, owner.videoDataModel, NO, YES)" in reason_refresh
+    and "axs_hg999_homeReasonMatchesFilters(reason.rcmdReasonModel, owner.videoDataModel, NO, filterCircle, hideSeries)"
+    in " ".join(reason_refresh.split())
     and reason_refresh.count("[above refreshRcmdReasonView]") == 1
     and "axs_hg999_reload]" in body(setting, "static BOOL axs_hg999_writeBooleanPreference")
     and "axs_hg999_refreshHomeElementVisibility()" in (root / "Sources/AxsHG999Config.m").read_text())

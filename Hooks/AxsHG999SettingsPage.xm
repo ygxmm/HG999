@@ -2,6 +2,9 @@
 
 static const NSInteger AxsHG999DynamicIslandOptionRow = 5;
 static const NSInteger AxsHG999BooleanOptionCount = AxsHG999DynamicIslandOptionRow + 1;
+static const NSInteger AxsHG999AboutSection = 2;
+static const NSInteger AxsHG999AboutRow = 0;
+static const NSInteger AxsHG999LicenseRow = 1;
 
 @interface AxsHG999SettingsViewController ()
 @property (nonatomic, assign) BOOL axs_hg999_savedNavigationBarHidden;
@@ -65,12 +68,21 @@ static const NSInteger AxsHG999BooleanOptionCount = AxsHG999DynamicIslandOptionR
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 2;
+    return AxsHG999AboutSection + 1;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 1) return 3;
+    if (section == AxsHG999AboutSection) return AxsHG999LicenseRow + 1;
     return section == 0 ? AxsHG999BooleanOptionCount : 0;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
+    return section == AxsHG999AboutSection ? UITableViewAutomaticDimension : 0.01;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    return section == AxsHG999AboutSection ? @"关于" : nil;
 }
 
 - (void)settingSwitchChanged:(UISwitch *)sender {
@@ -95,6 +107,29 @@ static const NSInteger AxsHG999BooleanOptionCount = AxsHG999DynamicIslandOptionR
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section == AxsHG999AboutSection &&
+        (indexPath.row == AxsHG999AboutRow || indexPath.row == AxsHG999LicenseRow)) {
+        static NSString * const reuseID = @"AxsHG999.aboutEntry";
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:reuseID];
+        if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:reuseID];
+        BOOL license = indexPath.row == AxsHG999LicenseRow;
+        cell.textLabel.text = license ? @"开源协议" : @"关于插件";
+        cell.textLabel.textColor = UIColor.labelColor;
+        cell.detailTextLabel.text = license ? @"MIT License" : axs_hg999_packageVersion();
+        cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+        cell.imageView.image = [UIImage systemImageNamed:license ? @"doc.text" : @"info.circle"];
+        cell.imageView.tintColor = UIColor.labelColor;
+        cell.backgroundColor = UIColor.clearColor;
+        if (!cell.backgroundView) cell.backgroundView = [[UIView alloc] initWithFrame:CGRectZero];
+        cell.backgroundView.backgroundColor = axs_hg999_settingsCardColor();
+        cell.backgroundView.layer.cornerRadius = 9.0;
+        cell.backgroundView.layer.masksToBounds = YES;
+        cell.backgroundView.layer.maskedCorners = license
+            ? kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner
+            : kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        return cell;
+    }
     if (indexPath.section == 1 && indexPath.row >= 0 && indexPath.row < 3) {
         static NSString * const entryID = @"AxsHG999.barHiddenEntry";
         UITableViewCell *entry = [tableView dequeueReusableCellWithIdentifier:entryID];
@@ -187,8 +222,13 @@ static const NSInteger AxsHG999BooleanOptionCount = AxsHG999DynamicIslandOptionR
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section != 1 || indexPath.row < 0 || indexPath.row >= 3 ||
-        self.navigationController.topViewController != self) return;
+    if (self.navigationController.topViewController != self) return;
+    if (indexPath.section == AxsHG999AboutSection &&
+        (indexPath.row == AxsHG999AboutRow || indexPath.row == AxsHG999LicenseRow)) {
+        axs_hg999_showAboutDialog(self, indexPath.row == AxsHG999LicenseRow);
+        return;
+    }
+    if (indexPath.section != 1 || indexPath.row < 0 || indexPath.row >= 3) return;
     AxsHG999SettingsViewController *page;
     if (indexPath.row == 0) {
         page = [[AxsHG999TabBarSettingsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];

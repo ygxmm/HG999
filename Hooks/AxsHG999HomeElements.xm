@@ -6,7 +6,6 @@ static char axs_hg999_homeSuppressedElementsKey;
 static char axs_hg999_homeRefreshingOwnerKey;
 static const NSUInteger AxsHG999HomeAuthorBit = 1u << 0;
 static const NSUInteger AxsHG999HomeReasonBit = 1u << 1;
-static const NSUInteger AxsHG999HomeSeriesBannerBit = 1u << 2;
 
 static NSHashTable *axs_hg999_homeElementOwners(void) {
     static NSHashTable *owners;
@@ -59,27 +58,6 @@ static SSShortVideoInsertDecorationViewManager *axs_hg999_boundHomeAuthorOwner(
     return owner;
 }
 
-static SSShortVideoInsertDecorationViewManager *axs_hg999_boundHomeSeriesSubscribeOwner(
-    SSShortVideoAboveLeftContainerViewManager *above) {
-    if (![NSThread isMainThread] ||
-        ![above isKindOfClass:objc_lookUpClass("SSShortVideoAboveLeftContainerViewManager")] ||
-        ![above respondsToSelector:@selector(subscribeCardManager)]) return nil;
-    SSShortVideoInsertDecorationViewManager *owner =
-        axs_hg999_homeOwnerForControl(above.controlViewContext);
-    if (!owner || ![owner respondsToSelector:@selector(aboveLeftContainerViewManager)] ||
-        owner.aboveLeftContainerViewManager != above || above.vcContext != owner.vcContext ||
-        above.videoDataModel != owner.videoDataModel) return nil;
-    id rawManager = above.subscribeCardManager;
-    if (![rawManager isKindOfClass:objc_lookUpClass("SSShortVideoSubscribeCardManager")]) return nil;
-    SSShortVideoSubscribeCardManager *subscribe = rawManager;
-    if (subscribe.model != owner.videoDataModel || subscribe.vcContext != owner.vcContext ||
-        subscribe.controlViewContext != owner.controlViewContext) return nil;
-    SSShortVideoSubscribeBar *bar = subscribe.appointmentBar;
-    if (![bar isKindOfClass:objc_lookUpClass("SSShortVideoSubscribeBar")] ||
-        bar.videoDataModel != owner.videoDataModel) return nil;
-    return owner;
-}
-
 static SSShortVideoInsertDecorationViewManager *axs_hg999_boundHomeReasonOwner(
     SSShortVideoRcmdReasonViewManager *manager) {
     if (![NSThread isMainThread]) return nil;
@@ -107,7 +85,7 @@ static BOOL axs_hg999_homeHasCircleTab(NSURLComponents *route) {
 }
 
 static BOOL axs_hg999_homeReasonMatchesFilters(SSShortVideoRcmdReasonModel *model, id videoModel,
-                                              BOOL hideRank, BOOL filterCircle) {
+                                              BOOL hideRank, BOOL filterCircle, BOOL hideSeries) {
     if (![model isKindOfClass:objc_lookUpClass("SSShortVideoRcmdReasonModel")] ||
         ![model respondsToSelector:@selector(recType)] ||
         ![model respondsToSelector:@selector(dataType)] ||
@@ -127,19 +105,28 @@ static BOOL axs_hg999_homeReasonMatchesFilters(SSShortVideoRcmdReasonModel *mode
                                            [reasonVideoId isEqualToString:currentVideoId],
                                            cardOwnsReason)) return NO;
     NSString *schema = model.schema;
-    if (![schema isKindOfClass:NSString.class]) return NO;
-    NSURLComponents *route = [NSURLComponents componentsWithString:schema];
-    if (![route.scheme.lowercaseString isEqualToString:@"sslocal"] ||
-        (route.path.length != 0 && ![route.path isEqualToString:@"/"])) return NO;
-    NSString *host = route.host.lowercaseString;
+    if (schema && ![schema isKindOfClass:NSString.class]) return NO;
     AxsHG999HomeReasonRoute kind = AxsHG999HomeReasonOther;
-    if ([host isEqualToString:@"mainrank"]) {
-        kind = AxsHG999HomeReasonRank;
-    } else if (filterCircle && [host isEqualToString:@"guest_profile"] && axs_hg999_homeHasCircleTab(route)) {
-        kind = AxsHG999HomeReasonCircle;
+    if (schema.length == 0) {
+        if (hideSeries && [model respondsToSelector:@selector(contentSchema)]) {
+            NSString *contentSchema = model.contentSchema;
+            if (!contentSchema || ([contentSchema isKindOfClass:NSString.class] && contentSchema.length == 0)) {
+                kind = AxsHG999HomeReasonNoRoute;
+            }
+        }
+    } else {
+        NSURLComponents *route = [NSURLComponents componentsWithString:schema];
+        if (![route.scheme.lowercaseString isEqualToString:@"sslocal"] ||
+            (route.path.length != 0 && ![route.path isEqualToString:@"/"])) return NO;
+        NSString *host = route.host.lowercaseString;
+        if ([host isEqualToString:@"mainrank"]) {
+            kind = AxsHG999HomeReasonRank;
+        } else if (filterCircle && [host isEqualToString:@"guest_profile"] && axs_hg999_homeHasCircleTab(route)) {
+            kind = AxsHG999HomeReasonCircle;
+        }
     }
     return axs_hg999_homeReasonMatchesEnabledFilter(model.recType, model.dataType, kind,
-                                                     hideRank, filterCircle);
+                                                     hideRank, filterCircle, hideSeries);
 }
 
 static void axs_hg999_markHomeElementSuppressed(SSShortVideoInsertDecorationViewManager *owner,
@@ -162,18 +149,21 @@ static void axs_hg999_refreshHomeElementOwner(SSShortVideoInsertDecorationViewMa
     NSUInteger old = previous.unsignedIntegerValue;
     BOOL refreshAuthor = (home && axs_hg999_hideHomeAuthorDeclarationEnabled()) || (old & AxsHG999HomeAuthorBit);
     BOOL refreshReason = (home && axs_hg999_hideHomeRankBannerEnabled()) || (old & AxsHG999HomeReasonBit);
-    // 只需刷新当前已绑定的推广条，避免开启广告过滤时重建普通推荐。
-    if (!refreshReason && home && axs_hg999_isShortVideoAdFilterEnabled()) {
-        SSShortVideoAboveLeftContainerViewManager *above = owner.aboveLeftContainerViewManager;
-        SSShortVideoRcmdReasonViewManager *reason = [above respondsToSelector:@selector(rcmdReasonViewManager)]
-            ? above.rcmdReasonViewManager : nil;
-        refreshReason = [reason respondsToSelector:@selector(rcmdReasonModel)] &&
-            axs_hg999_boundHomeReasonOwner(reason) == owner &&
-            axs_hg999_homeReasonMatchesFilters(reason.rcmdReasonModel, owner.videoDataModel, NO, YES);
+    // 圈子和系列剧只刷新当前已绑定且命中的推荐条。
+    if (!refreshReason && home) {
+        BOOL filterCircle = axs_hg999_isShortVideoAdFilterEnabled();
+        BOOL hideSeries = axs_hg999_hideHomeSeriesBannerEnabled();
+        if (filterCircle || hideSeries) {
+            SSShortVideoAboveLeftContainerViewManager *above = owner.aboveLeftContainerViewManager;
+            SSShortVideoRcmdReasonViewManager *reason = [above respondsToSelector:@selector(rcmdReasonViewManager)]
+                ? above.rcmdReasonViewManager : nil;
+            refreshReason = [reason respondsToSelector:@selector(rcmdReasonModel)] &&
+                axs_hg999_boundHomeReasonOwner(reason) == owner &&
+                axs_hg999_homeReasonMatchesFilters(reason.rcmdReasonModel, owner.videoDataModel,
+                                                   NO, filterCircle, hideSeries);
+        }
     }
-    BOOL refreshSeries = (home && axs_hg999_hideHomeSeriesBannerEnabled()) ||
-        (old & AxsHG999HomeSeriesBannerBit);
-    if (!refreshAuthor && !refreshReason && !refreshSeries) return;
+    if (!refreshAuthor && !refreshReason) return;
     objc_setAssociatedObject(owner, &axs_hg999_homeRefreshingOwnerKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     @try {
         BOOL refreshed = NO;
@@ -188,15 +178,6 @@ static void axs_hg999_refreshHomeElementOwner(SSShortVideoInsertDecorationViewMa
             refreshed = YES;
         }
         SSShortVideoAboveLeftContainerViewManager *above = owner.aboveLeftContainerViewManager;
-        BOOL seriesBound = axs_hg999_boundHomeSeriesSubscribeOwner(above) == owner &&
-            [above respondsToSelector:@selector(updateLayoutForContainerView)];
-        if (refreshSeries && seriesBound) {
-            NSNumber *pending = objc_getAssociatedObject(owner, &axs_hg999_homeSuppressedElementsKey);
-            objc_setAssociatedObject(owner, &axs_hg999_homeSuppressedElementsKey,
-                @(axs_hg999_homePendingAfterRefreshBegins(pending.unsignedIntegerValue, AxsHG999HomeSeriesBannerBit)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            [above updateLayoutForContainerView];
-            refreshed = YES;
-        }
         if (refreshReason && above.vcContext == owner.vcContext &&
             above.controlViewContext == owner.controlViewContext && above.videoDataModel == owner.videoDataModel &&
             [above respondsToSelector:@selector(refreshRcmdReasonView)]) {
@@ -244,30 +225,19 @@ void axs_hg999_refreshHomeElementVisibility(void) {
 }
 %end
 
-%hook SSShortVideoAboveLeftContainerViewManager
-- (BOOL)subscribeCardIsShowing {
-    BOOL nativeDisplay = %orig;
-    BOOL configured = axs_hg999_hideHomeSeriesBannerEnabled();
-    if (!nativeDisplay || !configured) return nativeDisplay;
-    SSShortVideoInsertDecorationViewManager *owner = axs_hg999_boundHomeSeriesSubscribeOwner(self);
-    BOOL homeBound = owner && axs_hg999_homeElementContextIsSelected(owner.vcContext);
-    BOOL display = axs_hg999_homeElementShouldDisplay(nativeDisplay, configured, homeBound, YES);
-    if (nativeDisplay && !display) axs_hg999_markHomeElementSuppressed(owner, AxsHG999HomeSeriesBannerBit);
-    return display;
-}
-%end
-
 %hook SSShortVideoRcmdReasonViewManager
 - (BOOL)shouldDisplayRcmdReasonView {
     BOOL nativeDisplay = %orig;
     BOOL hideRank = axs_hg999_hideHomeRankBannerEnabled();
     BOOL filterCircle = axs_hg999_isShortVideoAdFilterEnabled();
-    BOOL configured = hideRank || filterCircle;
+    BOOL hideSeries = axs_hg999_hideHomeSeriesBannerEnabled();
+    BOOL configured = hideRank || filterCircle || hideSeries;
     if (!nativeDisplay || !configured) return nativeDisplay;
     SSShortVideoInsertDecorationViewManager *owner = axs_hg999_boundHomeReasonOwner(self);
     BOOL homeBound = owner && axs_hg999_homeElementContextIsSelected(owner.vcContext);
     BOOL recognized = homeBound && [self respondsToSelector:@selector(rcmdReasonModel)] &&
-        axs_hg999_homeReasonMatchesFilters(self.rcmdReasonModel, owner.videoDataModel, hideRank, filterCircle);
+        axs_hg999_homeReasonMatchesFilters(self.rcmdReasonModel, owner.videoDataModel,
+                                          hideRank, filterCircle, hideSeries);
     BOOL display = axs_hg999_homeElementShouldDisplay(nativeDisplay, configured, homeBound, recognized);
     if (nativeDisplay && !display) axs_hg999_markHomeElementSuppressed(owner, AxsHG999HomeReasonBit);
     return display;

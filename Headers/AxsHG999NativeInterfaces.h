@@ -594,8 +594,6 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @class SSShortVideoAboveLeftContainerViewManager;
 @class SSShortVideoBelowLeftContainerViewManager;
 @class SSShortVideoRcmdReasonViewManager;
-@class SSShortVideoSubscribeCardManager;
-@class SSShortVideoSubscribeBar;
 
 @interface SSShortVideoBaseInfoViewHandler : FQVShortVideoBaseHandler
 @property (nonatomic, strong) SSShortVideoInsertDecorationViewManager *decorationViewManager;
@@ -615,22 +613,12 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @property (nonatomic, assign) id videoDataModel;
 @end
 
-@interface SSShortVideoSubscribeBar : UIView
-@property (nonatomic, assign) id videoDataModel;
-@end
-
-@interface SSShortVideoSubscribeCardManager : NSObject
-@property (nonatomic, assign) id model;
-@property (nonatomic, weak) id vcContext;
-@property (nonatomic, weak) UIView *controlViewContext;
-@property (nonatomic, strong) SSShortVideoSubscribeBar *appointmentBar;
-@end
-
 @interface SSShortVideoRcmdReasonModel : NSObject
 @property (nonatomic, copy) NSString *videoId;
 @property (nonatomic, assign) int recType;
 @property (nonatomic, assign) long long dataType;
 @property (nonatomic, copy) NSString *schema;
+@property (nonatomic, copy) NSString *contentSchema;
 @end
 
 @interface SSShortVideoRcmdReasonViewManager : NSObject
@@ -643,9 +631,6 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 
 @interface SSShortVideoAboveLeftContainerViewManager : SSShortVideoPrivateInsertViewBaseManager
 @property (nonatomic, strong) SSShortVideoRcmdReasonViewManager *rcmdReasonViewManager;
-@property (nonatomic, assign) SSShortVideoSubscribeCardManager *subscribeCardManager;
-- (BOOL)subscribeCardIsShowing;
-- (void)updateLayoutForContainerView;
 - (void)refreshRcmdReasonView;
 @end
 

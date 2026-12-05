@@ -58,12 +58,8 @@ checks = {
     "below manager verifies author declaration container membership":
         bool(re.search(r"\.belowLeftContainerViewManager\s*!=\s*\w+", source))
         and "shouldAddAiUsageView" in source,
-    "series subscribe bar resolves the exact appointmentBar and current video":
-        "axs_hg999_boundHomeSeriesSubscribeOwner" in source
-        and "owner.aboveLeftContainerViewManager != above" in source
-        and "above.subscribeCardManager" in source
-        and "subscribe.appointmentBar" in source
-        and "bar.videoDataModel != owner.videoDataModel" in source,
+    "there is no longer a subscribe-card hook for series banners":
+        not any(k in allhooks for k in ("subscribeCardIsShowing", "appointmentBar", "boundHomeSeriesSubscribeOwner")),
     "rank manager branch verifies container membership and model identity":
         bool(re.search(r"\.rcmdReasonViewManager\s*!=\s*\w+", source))
         and bool(re.search(r"\.model\s*!=\s*\w+\.videoDataModel", source))
@@ -94,7 +90,6 @@ checks = {
         bool(source) and not re.search(r"%hook\s+(?:UIView|UIViewController|UILabel)\b|dispatch_after|NSTimer|NSSelectorFromString|objc_msgSend", source),
 }
 for selector, setting in (("shouldAddAiUsageView", "axs_hg999_hideHomeAuthorDeclarationEnabled"),
-                          ("subscribeCardIsShowing", "axs_hg999_hideHomeSeriesBannerEnabled"),
                           ("shouldDisplayRcmdReasonView", "axs_hg999_hideHomeRankBannerEnabled")):
     pattern = r"^-\s*\(BOOL\)\s*" + selector + r"\s*\{"
     gate = body(source, pattern)
@@ -106,7 +101,7 @@ for selector, setting in (("shouldAddAiUsageView", "axs_hg999_hideHomeAuthorDecl
     checks[selector + " uses native-preserving policy and effective independent setting"] = (
         bool(native) and bool(re.search(r"axs_hg999_homeElementShouldDisplay\s*\(\s*" + native.group(1) + r"\b", gate))
         and setting + "()" in gate and "axs_hg999_homeElementContextIsSelected(" in gate)
-    activation = (r"hideRank\s*\|\|\s*filterCircle" if selector == "shouldDisplayRcmdReasonView"
+    activation = (r"hideRank\s*\|\|\s*filterCircle\s*\|\|\s*hideSeries" if selector == "shouldDisplayRcmdReasonView"
                   else setting + r"\(\)")
     configured = re.search(r"\bBOOL\s+(\w+)\s*=\s*" + activation + r"\s*;", gate)
     checks[selector + " off/native-false paths return the exact native result"] = (
@@ -159,19 +154,17 @@ checks["an ID-less badge must be the current card's native primary reason, by ob
     and "self.rcmdReasonModel, owner.videoDataModel" in source)
 checks["pending restoration is consumed per ready element before native call, never globally cleared"] = any(
     "&axs_hg999_homeSuppressedElementsKey, nil" not in worker
-    and worker.count("axs_hg999_homePendingAfterRefreshBegins(") == 3
+    and worker.count("axs_hg999_homePendingAfterRefreshBegins(") == 2
     and 0 <= worker.find("pending.unsignedIntegerValue, AxsHG999HomeAuthorBit") < worker.find("[below updateSubViews]")
-    and 0 <= worker.find("pending.unsignedIntegerValue, AxsHG999HomeSeriesBannerBit") < worker.find("[above updateLayoutForContainerView]")
     and 0 <= worker.find("pending.unsignedIntegerValue, AxsHG999HomeReasonBit") < worker.find("[above refreshRcmdReasonView]")
     for worker in workers)
-checks["series target gate is owner-bound to appointmentBar and current selected-home video"] = (
-    "- (BOOL)subscribeCardIsShowing" in source
-    and "axs_hg999_boundHomeSeriesSubscribeOwner(self)" in source
-    and "subscribe.appointmentBar" in source
-    and "bar.videoDataModel != owner.videoDataModel" in source
-    and "axs_hg999_homeElementContextIsSelected(owner.vcContext)" in source
-    and "AxsHG999HomeSeriesBannerBit" in source
-    and "updateLayoutForContainerView" in source)
+reason_gate = body(source, r"^-\s*\(BOOL\)\s*shouldDisplayRcmdReasonView\s*\{")
+checks["series banner uses the bound recommendation and its own switch"] = (
+    "axs_hg999_boundHomeReasonOwner(self)" in reason_gate
+    and "hideSeries = axs_hg999_hideHomeSeriesBannerEnabled()" in reason_gate
+    and "schema.length == 0" in reason_model and "contentSchema.length == 0" in reason_model
+    and "AxsHG999HomeReasonNoRoute" in reason_model
+    and "hideRank, filterCircle, hideSeries" in reason_gate)
 checks["existing list appearance and disappearance forward into the same coalesced refresh"] = all(
     "axs_hg999_refreshHomeElementVisibility();" in body(layout, r"^-\s*\(void\)\s*" + selector + r"[^;{}]*\{")
     for selector in ("viewDidAppear", "viewDidDisappear"))
@@ -191,8 +184,8 @@ with tempfile.TemporaryDirectory(prefix="hg999-home-elements-") as work:
             values = list(map(int, fields[1:]))
             displays[tuple(map(bool, values[:4]))] = bool(values[4])
         elif fields[0] == "REASON":
-            rec, data, route, rank, ads, outcome = map(int, fields[1:])
-            reasons[(rec, data, route, bool(rank), bool(ads))] = bool(outcome)
+            rec, data, route, rank, ads, series, outcome = map(int, fields[1:])
+            reasons[(rec, data, route, bool(rank), bool(ads), bool(series))] = bool(outcome)
         else:
             print(line)
 checks["all abstract display decisions use all 16 actual production outputs"] = len(displays) == 16
@@ -205,7 +198,7 @@ class Owner:
         self.context = "selected-home"
         self.handler_owned = True
         self.manager_binding = (self.context, weakref.ref(self), model)
-        self.native = (True, True, True)
+        self.native = (True, True)
         self.reason = (9, 1, ROUTE_RANK)
         self.shown = self.native
         self.commits = []
@@ -239,16 +232,16 @@ class Events:
                 continue
             home_bound = owner.context == self.selected
             hide_rank = self.master and self.rank
-            matched = reasons[(*owner.reason, hide_rank, self.ads)]
+            hide_series = self.master and self.series
+            matched = reasons[(*owner.reason, hide_rank, self.ads, hide_series)]
             owner.shown = (
                 displays[(owner.native[0], self.master and self.author, home_bound, True)],
-                displays[(owner.native[1], hide_rank or self.ads, home_bound, matched)],
-                displays[(owner.native[2], self.master and self.series, home_bound, True)],
+                displays[(owner.native[1], hide_rank or self.ads or hide_series, home_bound, matched)],
             )
             owner.commits.append((owner.model, owner.context, owner.shown))
 
 
-ROUTE_OTHER, ROUTE_RANK, ROUTE_CIRCLE = range(3)
+ROUTE_OTHER, ROUTE_RANK, ROUTE_CIRCLE, ROUTE_NONE = range(4)
 
 
 def reason_route(schema):
@@ -292,44 +285,58 @@ for schema, expected in (
 events, owner = Events(), Owner()
 events.owners.add(owner)
 events.schedule(); events.drain()
-checks["events: default off preserves native"] = owner.shown == (True, True, True)
+checks["events: default off preserves native"] = owner.shown == (True, True)
 events.author = True; events.schedule(); events.drain()
-checks["events: author toggle does not change rank or series banner"] = owner.shown == (False, True, True)
+checks["events: author toggle does not change rank or series banner"] = owner.shown == (False, True)
 events.rank = True; events.schedule(); events.drain()
-checks["events: author and rank toggles are independent of series banner"] = owner.shown == (False, False, True)
+checks["events: author and rank toggles are independent of series banner"] = owner.shown == (False, False)
 events.series = True; events.schedule(); events.drain()
-checks["events: third toggle hides recognized series-follow banner independently"] = owner.shown == (False, False, False)
+checks["events: enabling the series switch keeps an independently hidden rank hidden"] = owner.shown == (False, False)
 events.master = False; events.schedule(); events.drain()
 checks["events: master off restores native, all raw toggles retained"] = (
-    owner.shown == (True, True, True) and events.author and events.rank and events.series)
-owner.native = (False, False, False); events.schedule(); events.drain()
-checks["events: never force-show native clear-screen/overflow hidden elements"] = owner.shown == (False, False, False)
-owner.native = (True, True, True); events.master = True; events.series = False
+    owner.shown == (True, True) and events.author and events.rank and events.series)
+owner.native = (False, False); events.schedule(); events.drain()
+checks["events: never force-show native clear-screen/overflow hidden elements"] = owner.shown == (False, False)
+owner.native = (True, True); events.master = True; events.series = False
 for reason in ((8, 1, ROUTE_RANK), (9, 0, ROUTE_RANK), (9, 1, ROUTE_OTHER), (0, 0, ROUTE_OTHER)):
     owner.reason = reason; events.schedule(); events.drain()
-    checks["events: non-rank/unknown passthrough " + repr(reason)] = owner.shown == (False, True, True)
+    checks["events: non-rank/unknown passthrough " + repr(reason)] = owner.shown == (False, True)
 owner.reason = (9, 1, ROUTE_RANK)
 
-ads = Events()
-monthly, promo, profile, detail = (Owner(name) for name in ("rank", "promo", "profile", "detail"))
-promo.reason = detail.reason = (53, 1, ROUTE_CIRCLE)
+filters = Events()
+monthly, promo, series_a, series_b, profile, detail, other_category = (
+    Owner(name) for name in ("rank", "promo", "series-a", "series-b", "profile", "detail", "real-drama"))
+promo.reason = (53, 1, ROUTE_CIRCLE)
+series_a.reason = series_b.reason = detail.reason = other_category.reason = (15, 1, ROUTE_NONE)
 profile.reason = (53, 1, ROUTE_OTHER)
 detail.bind("detail", "episode-detail")
-for card in (monthly, promo, profile, detail):
-    ads.owners.add(card)
-for rank, filter_ads, expected in (
-    (False, True, (True, False, True, True)),
-    (True, True, (False, False, True, True)),
-    (True, False, (False, True, True, True)),
-    (False, False, (True, True, True, True)),
+other_category.bind("real-drama", "home-real-drama")
+cards = (monthly, promo, series_a, series_b, profile, detail, other_category)
+for card in cards:
+    filters.owners.add(card)
+for rank, ads, series, expected in (
+    (False, True, False, (True, False, True, True, True, True, True)),
+    (True, True, True, (False, False, False, False, True, True, True)),
+    (True, False, True, (False, True, False, False, True, True, True)),
+    (False, False, True, (True, True, False, False, True, True, True)),
+    (False, False, False, (True, True, True, True, True, True, True)),
 ):
-    ads.rank, ads.ads = rank, filter_ads
-    ads.schedule(); ads.drain()
-    checks[f"events: rank={rank} ad filter={filter_ads} independently refresh the shared slot"] = (
-        tuple(card.shown[1] for card in (monthly, promo, profile, detail)) == expected)
+    filters.rank, filters.ads, filters.series = rank, ads, series
+    filters.schedule(); filters.drain()
+    checks[f"events: rank={rank} ads={ads} series={series} independently refresh eligible cards"] = (
+        tuple(card.shown[1] for card in cards) == expected)
+filters.series = True
+filters.selected = "home-real-drama"
+filters.schedule(); filters.drain()
+checks["events: selection applies to another home list and preserves episode detail"] = (
+    other_category.shown[1] is False and series_a.shown[1] is True and detail.shown[1] is True)
+filters.master = False
+filters.schedule(); filters.drain()
+checks["events: plugin master restores series eligibility and preserves preference"] = (
+    other_category.shown[1] is True and filters.series)
 
 owner.bind("detail", "non-home-detail"); events.schedule(); events.drain()
-checks["events: non-home page preserves all native gates"] = owner.shown == (True, True, True)
+checks["events: non-home page preserves all native gates"] = owner.shown == (True, True)
 owner.bind("A"); events.schedule()
 owner.bind("B")
 for _ in range(5):
@@ -345,10 +352,10 @@ owner.bind("C"); owner.handler_owned = False; events.schedule(); events.drain()
 checks["events: detached handler/decoration owner rejected"] = len(owner.commits) == before
 owner.handler_owned = True; events.schedule(); events.drain()
 events.selected = "another-tab"; events.schedule(); events.drain()
-checks["events: leaving home re-queries native to restore, no stored visibility replay"] = owner.shown == (True, True, True)
+checks["events: leaving home re-queries native to restore, no stored visibility replay"] = owner.shown == (True, True)
 events.selected = "selected-home"; events.author = False; events.rank = False; events.series = False
 events.schedule(); events.drain()
-checks["events: reopening with all switches off preserves current native"] = owner.shown == (True, True, True)
+checks["events: reopening with all switches off preserves current native"] = owner.shown == (True, True)
 multi = Events()
 multi.author = True
 video_a, video_b, non_home = Owner("video-A"), Owner("video-B"), Owner("detail-video")
@@ -371,6 +378,6 @@ for name, passed in checks.items():
     evidence = "source-contract:" if name in source_contract_names else "host:"
     print(("PASS" if passed else "FAIL"), evidence, name, flush=True)
 print("NOTE: production C + source contracts + serial abstract events; NOT Objective-C/UIKit/device execution.")
-print("NOT PROVEN: actual calls through all three native gates, exact live view binding for the series banner/AI text variant, NSURLComponents runtime parsing, or native layout restoration.")
+print("UIKit call ordering and device behavior require separate validation.")
 if not all(checks.values()):
     raise SystemExit(1)

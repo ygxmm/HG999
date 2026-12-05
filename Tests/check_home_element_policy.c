@@ -39,25 +39,27 @@ int main(int argc, char **argv) {
         ++setting_cases;
     }
 
-    const int recs[] = {INT_MIN, -1, 0, 1, 8, 9, 10, 52, 53, 54, INT_MAX};
+    const int recs[] = {INT_MIN, -1, 0, 1, 8, 9, 10, 14, 15, 16, 52, 53, 54, INT_MAX};
     const long long datas[] = {LLONG_MIN, -1, 0, 1, 2, LLONG_MAX};
     for (unsigned i = 0; i < sizeof(recs) / sizeof(recs[0]); ++i)
     for (unsigned j = 0; j < sizeof(datas) / sizeof(datas[0]); ++j)
-    for (int route = AxsHG999HomeReasonOther; route <= AxsHG999HomeReasonCircle; ++route)
+    for (int route = AxsHG999HomeReasonOther; route <= AxsHG999HomeReasonNoRoute; ++route)
     for (int rank = 0; rank <= 1; ++rank)
-    for (int ads = 0; ads <= 1; ++ads) {
-        const bool actual = axs_hg999_homeReasonMatchesEnabledFilter(recs[i], datas[j], route, rank, ads);
+    for (int ads = 0; ads <= 1; ++ads)
+    for (int series = 0; series <= 1; ++series) {
+        const bool actual = axs_hg999_homeReasonMatchesEnabledFilter(recs[i], datas[j], route, rank, ads, series);
         bool expected = false;
         if (datas[j] == 1) {
             if (recs[i] == 9 && route == AxsHG999HomeReasonRank) expected = rank;
             if (recs[i] == 53 && route == AxsHG999HomeReasonCircle) expected = ads;
+            if (recs[i] == 15 && route == AxsHG999HomeReasonNoRoute) expected = series;
         }
         assert(actual == expected);
-        if (emit) printf("REASON %d %lld %d %d %d %d\n", recs[i], datas[j], route, rank, ads, actual);
+        if (emit) printf("REASON %d %lld %d %d %d %d %d\n", recs[i], datas[j], route, rank, ads, series, actual);
         ++rank_cases;
     }
     /* 现场收藏月榜：分类无 videoId，与当前卡片的 primary reason 为同一对象。 */
-    const bool monthly = axs_hg999_homeReasonMatchesEnabledFilter(9, 1, AxsHG999HomeReasonRank, true, false);
+    const bool monthly = axs_hg999_homeReasonMatchesEnabledFilter(9, 1, AxsHG999HomeReasonRank, true, false, false);
     assert(monthly && axs_hg999_homeReasonBelongsToCard(false, false, true));
     assert(!axs_hg999_homeElementShouldDisplay(true, true, true,
         monthly && axs_hg999_homeReasonBelongsToCard(false, false, true)));
@@ -66,8 +68,8 @@ int main(int argc, char **argv) {
     assert(!axs_hg999_homeReasonBelongsToCard(true, false, true));
     assert(axs_hg999_homeReasonBelongsToCard(true, true, false));
     assert(axs_hg999_homeElementShouldDisplay(true, true, true,
-        axs_hg999_homeReasonMatchesEnabledFilter(8, 1, AxsHG999HomeReasonRank, true, true)));
-    const bool circle = axs_hg999_homeReasonMatchesEnabledFilter(53, 1, AxsHG999HomeReasonCircle, false, true);
+        axs_hg999_homeReasonMatchesEnabledFilter(8, 1, AxsHG999HomeReasonRank, true, true, true)));
+    const bool circle = axs_hg999_homeReasonMatchesEnabledFilter(53, 1, AxsHG999HomeReasonCircle, false, true, false);
     assert(circle && axs_hg999_homeReasonBelongsToCard(true, true, false));
     assert(!axs_hg999_homeElementShouldDisplay(true, true, true, circle));
     assert(axs_hg999_homeElementShouldDisplay(true, true, true,
@@ -75,21 +77,27 @@ int main(int argc, char **argv) {
     assert(axs_hg999_homeElementShouldDisplay(true, false, true, monthly));
     assert(axs_hg999_homeElementShouldDisplay(true, true, false, monthly));
 
+    /* 现场系列剧没有 schema、contentSchema 或 videoId。 */
+    const bool series = axs_hg999_homeReasonMatchesEnabledFilter(15, 1, AxsHG999HomeReasonNoRoute, false, false, true);
+    assert(series && axs_hg999_homeReasonBelongsToCard(false, false, true));
+    assert(!axs_hg999_homeElementShouldDisplay(true, true, true, series));
+    assert(axs_hg999_homeElementShouldDisplay(true, true, false, series));
+
     unsigned restoration_cases = 0;
-    for (unsigned long pending = 0; pending <= 7; ++pending)
-    for (unsigned long ready = 0; ready <= 7; ++ready) {
+    for (unsigned long pending = 0; pending <= 3; ++pending)
+    for (unsigned long ready = 0; ready <= 3; ++ready) {
         const unsigned long actual = axs_hg999_homePendingAfterRefreshBegins(pending, ready);
         assert(actual == (pending & ~ready));
         assert((actual & ~ready) == (pending & ~ready));
         ++restoration_cases;
     }
-    /* 作者和榜单可恢复时先消费；预约条 manager 未就绪的恢复位必须保留。 */
-    unsigned long pending = 7;
-    pending = axs_hg999_homePendingAfterRefreshBegins(pending, 3);
-    assert(pending == 4);
-    pending = axs_hg999_homePendingAfterRefreshBegins(pending, 4);
-    pending |= 4; /* 原生刷新期间 gate 再次否决，新恢复位不能被返回后的旧记账覆盖。 */
-    assert(pending == 4);
+    /* 作者声明先刷新，另一条未就绪时保留其恢复位。 */
+    unsigned long pending = 3;
+    pending = axs_hg999_homePendingAfterRefreshBegins(pending, 1);
+    assert(pending == 2);
+    pending = axs_hg999_homePendingAfterRefreshBegins(pending, 2);
+    pending |= 2; /* 原生刷新期间再次否决，保留新记账。 */
+    assert(pending == 2);
     printf("PASS production C: %u visibility, %u independent/master, %u recommendation filter combinations, %u restoration cases\n",
            display_cases, setting_cases, rank_cases, restoration_cases);
     return 0;

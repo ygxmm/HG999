@@ -8,7 +8,7 @@ on:
       - master
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   HOMEBREW_NO_AUTO_UPDATE: 1
@@ -25,9 +25,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # - build_variant: rootful
+          - build_variant: rootful
           - build_variant: rootless
-          # - build_variant: roothide
+          - build_variant: roothide
 
     steps:
       - name: Setup Xcode
@@ -37,6 +37,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - name: Verify startup mute state contract
         run: python3 Tests/check_startup_mute.py
@@ -59,8 +61,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: roothide/theos
+          ref: 958fea4f779943505b15b93c88bb4db8d97b346d
           path: theos-roothide
           submodules: recursive
+          persist-credentials: false
 
       - name: Install iOS SDK (iPhoneOS16.5)
         run: |
@@ -133,24 +137,32 @@ jobs:
       - name: Verify home element gates and production policy
         run: python3 Tests/check_home_elements.py
 
+      - name: Verify about settings contract
+        run: python3 Tests/check_about_settings.py
+
+      - name: Verify release artifact collector
+        run: python3 .github/scripts/test_collect_release.py
+
       - name: Build Package
         run: |
           sh build.sh "${{ matrix.build_variant }}"
           echo "=== .deb files ==="
           find ./packages -name "*.deb" -type f
 
+      - name: Collect and verify release artifacts
+        run: |
+          python3 .github/scripts/collect-release.py collect \
+            --variant "${{ matrix.build_variant }}" \
+            --version "${{ steps.bump.outputs.package_version }}" \
+            --source-sha "${{ github.sha }}" \
+            --theos "$THEOS" \
+            --packages ./packages \
+            --output "./release-assets/${{ matrix.build_variant }}"
+
+      # Artifacts only. The operator verifies all three variants together before release.
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: packages-${{ matrix.build_variant }}
-          path: ./packages/*.deb
+          path: ./release-assets/${{ matrix.build_variant }}/*
           if-no-files-found: error
-
-      - name: Create Release
-        if: github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
-        with:
-          token: ${{ github.token }}
-          tag_name: v${{ steps.bump.outputs.package_version }}
-          name: "HG999 v${{ steps.bump.outputs.package_version }}"
-          files: ./packages/*.deb
