@@ -8,6 +8,7 @@ static char axs_hg999_nativeViewportHeightsKey;
 static char axs_hg999_nativeViewportAppliedHeightsKey;
 static char axs_hg999_nativeViewportGapKey;
 static char axs_hg999_playerControlGeometryKey;
+static char axs_hg999_reconcilingPlayerControlsKey;
 static char axs_hg999_recyclingPlayerCellKey;
 static char axs_hg999_playerRenderBindingKey;
 static char axs_hg999_playerRenderGuardKey;
@@ -1561,37 +1562,52 @@ static void axs_hg999_applyPlayerControlGeometry(UIView *cellView, UIView *contr
     [controlView layoutIfNeeded];
 }
 
-// 回首页可能只有列表出现回调；该回调和 cell 原生布局走同一次画面与控件协调。
+// cell、控件晚布局及退出全屏只共用这一处控件写入；不能依赖横版不存在的 renderer binding。
+static void axs_hg999_reconcilePlayerCellControls(UIView *cellView) {
+    AxsHG999PlayerRenderBinding *guard = axs_hg999_playerRenderGuard(cellView);
+    if (!cellView || guard.applying || axs_hg999_playerRenderBinding(cellView).recycling ||
+        objc_getAssociatedObject(cellView, &axs_hg999_recyclingPlayerCellKey) ||
+        objc_getAssociatedObject(cellView, &axs_hg999_reconcilingPlayerControlsKey)) {
+        return;
+    }
+    objc_setAssociatedObject(cellView, &axs_hg999_reconcilingPlayerControlsKey, @YES,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    @try {
+        UIViewController *listController = axs_hg999_fullscreenHomeListForCell(cellView);
+        CGFloat originalHeight = axs_hg999_savedNativeViewportHeight(listController);
+        UIView *controlView = axs_hg999_cellControls(cellView);
+        FQVShortVideoDataModel *model = axs_hg999_controlModelForCell(cellView);
+        CGRect baseline = CGRectZero;
+        CGFloat heightLimit = 0.0;
+        if (model && isfinite(originalHeight) && originalHeight > 0.0 &&
+            cellView.bounds.size.height > originalHeight + 0.5 &&
+            [controlView isDescendantOfView:cellView]) {
+            AxsHG999PlayerControlGeometry *state = axs_hg999_cellControlGeometry(cellView);
+            // 已限高时仍用原生框算越界，避免把插件处理后的高度误当原生高度。
+            baseline = axs_hg999_ownsPlayerControlFrame(state, cellView, controlView, model)
+                ? state.baseline : controlView.frame;
+            heightLimit = axs_hg999_videoPlayerCellIsPortrait(cellView) ? originalHeight :
+                axs_hg999_homeLandscapeControlHeight(listController, (FQVShortVideoPlayerCellView *)cellView,
+                                                    controlView, model, baseline, originalHeight);
+        }
+        if (heightLimit > 0.0) {
+            axs_hg999_applyPlayerControlGeometry(cellView, controlView, model, baseline, heightLimit);
+        } else {
+            axs_hg999_restoreCellControlGeometry(cellView);
+        }
+    } @finally {
+        objc_setAssociatedObject(cellView, &axs_hg999_reconcilingPlayerControlsKey, nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+// 回首页可能只有列表出现回调；原有画面、渐变协调次序保持不变。
 static void axs_hg999_reconcilePlayerCellLayout(UIView *cellView) {
     AxsHG999PlayerRenderBinding *guard = axs_hg999_playerRenderGuard(cellView);
     if (guard.applying || axs_hg999_playerRenderBinding(cellView).recycling ||
-        objc_getAssociatedObject(cellView, &axs_hg999_recyclingPlayerCellKey)) {
-        return;
-    }
+        objc_getAssociatedObject(cellView, &axs_hg999_recyclingPlayerCellKey)) return;
     axs_hg999_coordinateCellPlayerRender(cellView, NO, NO);
-
-    UIViewController *listController = axs_hg999_fullscreenHomeListForCell(cellView);
-    CGFloat originalHeight = axs_hg999_savedNativeViewportHeight(listController);
-    UIView *controlView = axs_hg999_cellControls(cellView);
-    FQVShortVideoDataModel *model = axs_hg999_controlModelForCell(cellView);
-    CGRect baseline = CGRectZero;
-    CGFloat heightLimit = 0.0;
-    if (model && isfinite(originalHeight) && originalHeight > 0.0 &&
-        cellView.bounds.size.height > originalHeight + 0.5 &&
-        [controlView isDescendantOfView:cellView]) {
-        AxsHG999PlayerControlGeometry *state = axs_hg999_cellControlGeometry(cellView);
-        // 已限高时仍用原生框算越界，避免把插件处理后的高度误当原生高度。
-        baseline = axs_hg999_ownsPlayerControlFrame(state, cellView, controlView, model)
-            ? state.baseline : controlView.frame;
-        heightLimit = axs_hg999_videoPlayerCellIsPortrait(cellView) ? originalHeight :
-            axs_hg999_homeLandscapeControlHeight(listController, (FQVShortVideoPlayerCellView *)cellView,
-                                                controlView, model, baseline, originalHeight);
-    }
-    if (heightLimit > 0.0) {
-        axs_hg999_applyPlayerControlGeometry(cellView, controlView, model, baseline, heightLimit);
-    } else {
-        axs_hg999_restoreCellControlGeometry(cellView);
-    }
+    axs_hg999_reconcilePlayerCellControls(cellView);
     axs_hg999_reconcileHomeBottomGradient(axs_hg999_playerRenderBinding(cellView));
 }
 
@@ -1604,6 +1620,73 @@ static void axs_hg999_reconcilePlayerCellPresentation(UIView *cellView, BOOL mod
         axs_hg999_reconcilePlayerCellLayout(cellView);
     }
 }
+
+// 只从当前挂载树找归属，不缓存横版控件或跨作品复用旧 owner。
+static FQVShortVideoPlayerCellView *axs_hg999_mountedCellForPlayerControl(UIView *controlView) {
+    if (!controlView.window) return nil;
+    Class cellClass = objc_lookUpClass("FQVShortVideoPlayerCellView");
+    for (UIView *ancestor = controlView.superview; ancestor; ancestor = ancestor.superview) {
+        if (![ancestor isKindOfClass:cellClass]) continue;
+        FQVShortVideoPlayerCellView *cell = (FQVShortVideoPlayerCellView *)ancestor;
+        id context = cell.listVCContext;
+        if (![context isKindOfClass:objc_lookUpClass("FQVShortVideoListPlayer")]) return nil;
+        FQVShortVideoListPlayer *listPlayer = context;
+        FQVShortVideoVPlayerControlView *control = (FQVShortVideoVPlayerControlView *)controlView;
+        return cell.vPlayerControlView == control && cell.window == control.window &&
+            cell.model && cell.model == listPlayer.currentVideoDataModel &&
+            control.videoDataModel == cell.model && control.listVCContext == context ? cell : nil;
+    }
+    return nil;
+}
+
+%hook FQVShortVideoVPlayerControlView
+
+- (void)layoutSubviews {
+    %orig;
+    FQVShortVideoPlayerCellView *cell = axs_hg999_mountedCellForPlayerControl((UIView *)self);
+    if (cell) axs_hg999_reconcilePlayerCellControls(cell);
+}
+
+%end
+
+%hook FQVShortVideoListVCLandscapeComponent
+
+- (void)didExitFullscreen {
+    id context = self.listVCContext;
+    %orig;
+    if (context != self.listVCContext ||
+        ![context isKindOfClass:objc_lookUpClass("FQVShortVideoListPlayer")]) return;
+    FQVShortVideoListPlayer *listPlayer = context;
+    FQVShortVideoListViewController *list = listPlayer.viewController;
+    UICollectionView *collection = axs_hg999_videoCollectionForList(list);
+    if (list.listPlayer != listPlayer || listPlayer.isFullScreen ||
+        ![[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] ||
+        !axs_hg999_isVideoFullscreenEnabled() ||
+        axs_hg999_findActiveHomeFeedListController(axs_hg999_homePortraitFeedController()) != list ||
+        collection != listPlayer.collectionView || !list.view.window ||
+        collection.window != list.view.window) return;
+    Class outerClass = objc_lookUpClass("FQVShortVideoCell");
+    Class modelClass = objc_lookUpClass("FQVShortVideoDataModel");
+    Class cellClass = objc_lookUpClass("FQVShortVideoPlayerCellView");
+    if (!outerClass || !modelClass || !cellClass) return;
+    // 沿原生 outer.model.cellView 的实际身份找当前作品，不做递归类名搜索。
+    for (FQVShortVideoCell *outer in collection.visibleCells) {
+        if (![outer isKindOfClass:outerClass]) continue;
+        FQVShortVideoDataModel *model = outer.model;
+        if (![model isKindOfClass:modelClass] || model != listPlayer.currentVideoDataModel) continue;
+        FQVShortVideoPlayerCellView *cell = model.cellView;
+        if (![cell isKindOfClass:cellClass] || ![cell isDescendantOfView:outer] ||
+            cell.model != model || cell.listVCContext != context) continue;
+        UIView *controlView = cell.vPlayerControlView;
+        if (axs_hg999_mountedCellForPlayerControl(controlView) != cell) continue;
+        axs_hg999_reconcilePlayerCellControls(cell);
+        // 根 frame 已等于目标也须让原生内部约束收尾；递归布局由同一控件闸防重入。
+        [controlView setNeedsLayout];
+        [controlView layoutIfNeeded];
+    }
+}
+
+%end
 
 %hook FQVShortVideoPlayerCellView
 

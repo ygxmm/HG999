@@ -100,6 +100,9 @@ jobs:
       - name: Verify player render surface contract
         run: python3 Tests/check_player_render_surface.py
 
+      - name: Verify fullscreen return control reconciliation
+        run: python3 Tests/check_fullscreen_return.py
+
       - name: Verify player render lifecycle contract
         run: python3 Tests/check_player_render_lifecycle.py
 

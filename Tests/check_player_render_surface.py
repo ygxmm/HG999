@@ -31,7 +31,9 @@ apply = body("static void axs_hg999_applyBoundPlayerRenderGeometry(")
 restore = body("static void axs_hg999_restorePlayerRenderGeometry(")
 recycle = body("- (void)resetToRecycle", player_hook)
 cell_layout = body("- (void)layoutSubviews", player_hook)
-cell_reconcile = body("static void axs_hg999_reconcilePlayerCellLayout(")
+cell_controls = body("static void axs_hg999_reconcilePlayerCellControls(")
+cell_reconcile = body("static void axs_hg999_reconcilePlayerCellLayout(").replace(
+    "axs_hg999_reconcilePlayerCellControls(cellView);", cell_controls)
 native_player_hook = layout.partition("%hook FQVPlayer\n")[2].partition("%end")[0]
 native_layout = body("- (void)layoutSubviews", native_player_hook)
 coordinate = body("static void axs_hg999_coordinateCellPlayerRender(")

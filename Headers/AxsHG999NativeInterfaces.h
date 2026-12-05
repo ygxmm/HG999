@@ -177,6 +177,8 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 @end
 
 @interface FQVShortVideoVPlayerControlView : FQVShortVideoVPlayerBaseControlView
+@property (nonatomic, strong) FQVShortVideoDataModel *videoDataModel;
+@property (nonatomic, weak) id<FQVShortVideoListVCContext> listVCContext;
 @property (nonatomic, strong) FQVShortVideoGradientLayerView *bottomGradientView;
 @end
 
@@ -290,6 +292,10 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 
 @interface FQVShortVideoListVCComponent : NSObject
 @property (nonatomic, weak) id<FQVShortVideoListVCContext> listVCContext;
+@end
+
+@interface FQVShortVideoListVCLandscapeComponent : FQVShortVideoListVCComponent
+- (void)didExitFullscreen;
 @end
 
 @interface FQVShortVideoListVCUIComponent : FQVShortVideoListVCComponent

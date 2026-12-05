@@ -122,10 +122,11 @@ checks = {
         and not re.search(r"\.(?:frame|bounds|colors|locations|alpha|hidden|contentInset)\s*=(?!=)", home_gradient),
     "现有首页 cell 和播放器布局收尾均刷新同一旧边界淡出": (
         cell_layout.count("axs_hg999_reconcileHomeBottomGradient(") == 1
-        and cell_layout.index("axs_hg999_applyPlayerControlGeometry(") <
+        and cell_layout.count("axs_hg999_reconcilePlayerCellControls(") == 1
+        and cell_layout.index("axs_hg999_reconcilePlayerCellControls(") <
             cell_layout.index("axs_hg999_reconcileHomeBottomGradient(")
-        and cell_layout.index("axs_hg999_restoreCellControlGeometry(") <
-            cell_layout.index("axs_hg999_reconcileHomeBottomGradient(")
+        and all(call in function("static void axs_hg999_reconcilePlayerCellControls(") for call in (
+            "axs_hg999_applyPlayerControlGeometry(", "axs_hg999_restoreCellControlGeometry("))
         and "return;" not in cell_layout.split("axs_hg999_coordinateCellPlayerRender(cellView, NO, NO);", 1)[-1]
         and "if (playerLayoutCompleted) axs_hg999_reconcileHomeBottomGradient(binding);" in coordinate
         and coordinate.index("axs_hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted)") <
