@@ -30,7 +30,7 @@ UITableViewCell *axs_hg999_dequeueNativeSettingCell(UITableView *tableView,
                                      reuseIdentifier:reuseIdentifier];
     }
 
-    // selector/initializer 由同版头文件证实；typed alloc/init 让 ARC 保持对象返回所有权。
+    // selector/initializer 由同版头文件证实；明确的 alloc/init 返回类型使 ARC 保持对象返回时的所有权语义。
     UITableViewCell *allocated = [cellClass alloc];
     UITableViewCell *initialized = [allocated
         initWithStyle:UITableViewCellStyleDefault reuseIdentifier:reuseIdentifier];

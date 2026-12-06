@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host contract and source-integration tests for startup mute events."""
+"""启动静音事件的主机端契约与源码集成测试。"""
 from pathlib import Path
 import re
 import subprocess
@@ -44,8 +44,7 @@ def body_after(signature):
     fail(f"unterminated body for {signature}")
 
 
-# The class-dump-confirmed native manager methods are the production path; old
-# guessed private system-volume notifications must not be retained as a patch.
+# 经 class-dump 确认的原生管理器方法是生产路径；不得保留旧的、猜测的系统音量私有通知作为补丁。
 for token in (
     "- (void)postVolumeChangedWithVolume:(double)volume explicit:(BOOL)explicitChange;",
     "+ (void)startObservingSystemVolumeAsync;",
@@ -61,8 +60,7 @@ for token in (
 if "SystemVolumeDidChange" in source or "AVSystemController_" in source:
     fail("legacy guessed private-notification observer remains")
 
-# Cold launch uses both switches exactly once. Dynamic gates allow immediate
-# shutoff; released process state cannot re-arm after either switch is reopened.
+# 冷启动时两个开关各读取一次。动态门控允许立即关闭；释放后的进程状态不可因重新开启任一开关而重新触发静音。
 if "axs_hg999_isStartupMuteEnabled()" not in source:
     fail("independent startup-mute preference is not wired")
 if "axs_hg999_mute_snapshot_enabled(" not in source or "axs_hg999_mute_should_be_active(" not in source:
@@ -96,7 +94,7 @@ volume_hook = body_after("static void axs_hg999_hookPostVolumeChanged(")
 if "axs_hg999_mute_native_volume_event_is_explicit" not in volume_hook or "AxsHG999ReleaseStartupMute();" not in volume_hook:
     fail("native explicit +/- event does not reach shared idempotent release")
 
-# Compile the exact portable predicates used by the Objective-C implementation.
+# 编译 Objective-C 实现使用的精确可移植谓词。
 c_source = r'''#include <assert.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -124,32 +122,32 @@ int main(void) {
     bool disabled_at_launch = axs_hg999_mute_snapshot_enabled(false, false);
     assert(!axs_hg999_mute_should_be_active(disabled_at_launch, false, true, true));
 
-    native_event(true, false);               /* no background release */
-    native_event(false, true);               /* implicit manager callback ignored */
+    native_event(true, false);               /* 不在后台时释放 */
+    native_event(false, true);               /* 忽略管理器的隐式回调 */
     assert(notifications == 0);
-    native_event(true, true);                /* either physical volume direction */
+    native_event(true, true);                /* 任一物理音量方向 */
     assert(released && notifications == 1);
-    native_event(true, true);                /* shared release remains idempotent */
+    native_event(true, true);                /* 共享释放逻辑保持幂等 */
     output_event(true, 0.50f, 0.51f, true, true);
     assert(notifications == 1);
     puts("PASS: active explicit FQV event releases once; background/implicit ignored");
 
-    released = false; notifications = 0;    /* test isolation only */
-    output_event(false, 0.0f, 0.8f, true, true); /* launch/first sample is baseline */
+    released = false; notifications = 0;    /* 仅用于测试隔离 */
+    output_event(false, 0.0f, 0.8f, true, true); /* 启动/首个采样作为基准值 */
     output_event(true, 0.8f, 0.8f, true, true);
-    output_event(true, 0.8f, 0.7f, true, false); /* route transition is baseline only */
-    output_event(true, 0.7f, 0.6f, false, true); /* background keypress ignored */
+    output_event(true, 0.8f, 0.7f, true, false); /* 路由切换仅更新基准值 */
+    output_event(true, 0.7f, 0.6f, false, true); /* 忽略后台按键 */
     assert(notifications == 0);
-    output_event(true, 0.6f, 0.7f, true, true);  /* foreground up */
+    output_event(true, 0.6f, 0.7f, true, true);  /* 前台音量增大 */
     assert(released && notifications == 1);
-    output_event(true, 0.7f, 0.6f, true, true);   /* foreground down */
+    output_event(true, 0.7f, 0.6f, true, true);   /* 前台音量减小 */
     assert(notifications == 1);
     puts("PASS: outputVolume baseline, route, foreground and +/- deltas");
 
     assert(!axs_hg999_mute_should_be_active(snapshot, released, true, true));
     released = false; notifications = 0;
     assert(!axs_hg999_mute_should_be_active(snapshot, false, false, true));
-    release_once();                               /* either preference switched off */
+    release_once();                               /* 任一偏好开关关闭 */
     assert(!axs_hg999_mute_should_be_active(snapshot, released, true, true));
     puts("PASS: dual setting gates, cold snapshot and no same-run re-arm");
     return 0;

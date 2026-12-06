@@ -145,9 +145,9 @@ static void axs_hg999_updateMineViewport(SSTabBar *bar) {
     UIEdgeInsets indicator = scroll.verticalScrollIndicatorInsets;
     CGFloat nativeIndicatorBottom = state && indicator.bottom == state.appliedIndicatorBottomInset
         ? state.nativeIndicatorBottomInset : indicator.bottom;
-    // Scroll container already at full height only extends tabsView; keep its native bottom insets.
+    // 若滚动容器本身已占满高度，则仅扩展 tabsView，并保留原生底部 inset。
     CGFloat targetIndicatorBottom = nativeIndicatorBottom + overlap;
-    // Keep the native end-of-list and scrollbar limits while drawing behind the bar.
+    // 在底栏后方绘制时，保留原生列表末端位置与滚动条范围。
     CGFloat targetInset = nativeInset + overlap;
     if (!state) state = [AxsHG999MineViewportState new];
     state.scroll = scroll;
@@ -198,7 +198,7 @@ static NSMutableDictionary *axs_hg999_tabBarState(SSTabBar *tabBar) {
     return state;
 }
 
-// 精确使用同版已声明的 typed getter；只处理仍由红果持有的直接背景视图。
+// 精确使用同版已声明的类型明确的 getter；只处理仍由红果持有的直接背景视图。
 static void axs_hg999_addDirectBackgroundView(NSMutableArray<UIView *> *views,
                                                UIView *view,
                                                SSTabBar *tabBar) {

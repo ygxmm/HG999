@@ -1,8 +1,7 @@
 #import "AxsHG999Private.h"
 #import "AxsHG999TabBarItemPolicy.h"
 
-// Only the root bar's verified horizontal chain is replaced. UIKit continues
-// to own the vertical axis and the buttons' internal text/icon constraints.
+// 仅替换根底栏中已确认的水平约束链。垂直方向以及按钮内部文本/图标约束仍由 UIKit 管理。
 @interface AxsHG999TabLayout : NSObject
 @property (nonatomic, weak) UIView *content;
 @property (nonatomic, copy) NSArray<UIControl *> *buttons;
@@ -172,7 +171,7 @@ static void axs_hg999_releaseHorizontal(AxsHG999TabLayout *state) {
     UIView *content = state.content;
     BOOL intact = content != nil;
     for (UIControl *button in state.buttons) intact &= button.superview == content;
-    // If UIKit has already installed a replacement chain, never revive the old one over it.
+    // 若 UIKit 已安装替换约束链，绝不在其上重新启用旧约束链。
     if (intact && !axs_hg999_horizontalChain(content, state.buttons).count)
         [NSLayoutConstraint activateConstraints:state.native];
     state.installed = nil;
@@ -202,7 +201,7 @@ static NSArray<NSLayoutConstraint *> *axs_hg999_buildSlots(UIView *content, NSAr
             [slots addObject:[button.widthAnchor constraintEqualToAnchor:content.widthAnchor multiplier:widths[i]]];
             previous = button;
         } else {
-            // Keep an unambiguous, noninteractive location for the hidden native view.
+            // 为隐藏的原生视图保留明确且不可交互的位置。
             [slots addObject:[button.centerXAnchor constraintEqualToAnchor:content.centerXAnchor]];
             [slots addObject:[button.widthAnchor constraintEqualToAnchor:content.widthAnchor multiplier:1.0 / buttons.count]];
         }

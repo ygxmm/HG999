@@ -93,7 +93,7 @@ int main(void) {
     assert(axs_hg999_livePlacementRestore(&placement,placement.appliedCenter,&restored));
     assert(near(restored.x,100)&&near(restored.y,300));
 
-    // native 在插件移动后写入新 center：接纳新基线，再只叠加本轮位移。
+    // 原生在插件移动后写入新 center：接纳新基线，再只叠加本轮位移。
     axs_hg999_livePlacementApply(&placement,(AxsHG999LivePoint){100,300},(AxsHG999LivePoint){0,-50});
     observed=axs_hg999_livePlacementObserve(&placement,(AxsHG999LivePoint){100,320});
     assert(near(observed.y,320));

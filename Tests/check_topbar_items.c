@@ -22,7 +22,7 @@ static void check(int *types, double bounds) {
             assert(axs_hg999_topBarSlot(plan, i, bounds, metrics, &x, &width));
             assert(visible == !axs_hg999_topBarHidden(plan, i));
             if (visible) {
-                assert(width == metrics.widths[i]); // native widths, never stretched
+                assert(width == metrics.widths[i]); // 原生宽度，不拉伸
                 if (found) assert(fabs(x - end - metrics.spacing) < 1e-9);
                 else start = x;
                 ++found;
@@ -30,7 +30,7 @@ static void check(int *types, double bounds) {
             } else assert(width == 0);
         }
         assert(found == plan.visible);
-        assert(fabs(start + end - extent) < 1e-9); // equal empty space on both sides
+        assert(fabs(start + end - extent) < 1e-9); // 两侧留白相等
     }
 }
 
@@ -54,8 +54,8 @@ int main(void) {
         check(native, testWidths[i]);
         check(reordered, testWidths[i]);
     }
-    // Reproduce the measured v58 state: content and viewport are both 273pt,
-    // but the old five-tab native selection left contentOffset.x == 31pt.
+    // 重现测得的 v58 状态：内容宽度和视口宽度均为 273pt，
+    // 但旧的五标签原生选择使 contentOffset.x 保持为 31pt.
     double offsets[] = {-31, 0, 31, 127, NAN, INFINITY};
     for (unsigned mask = 1; mask < 32; ++mask) {
         AxsHG999TopBarPlan plan = axs_hg999_topBarPlan(native, 5, mask);
@@ -77,11 +77,11 @@ int main(void) {
         }
     }
     assert(axs_hg999_topBarOffset(31, 273, 273) == 0);
-    assert(axs_hg999_topBarOffset(31, 400, 273) == 31); // legitimate overflow can still scroll
+    assert(axs_hg999_topBarOffset(31, 400, 273) == 31); // 合法的溢出仍可滚动
     assert(axs_hg999_topBarOffset(999, 400, 273) == 127);
     assert(axs_hg999_topBarOffset(-31, 400, 273) == 0);
-    // Unequal native edge insets must not bias the centered group. Exercise
-    // hide/restore sequences including one visible item and overflow viewports.
+    // 原生两侧 inset 不相等时，不能因此偏移居中组。测试
+    // 隐藏/恢复序列，包括仅一项可见及视口溢出的情况。
     metrics.trailing = 26.75;
     uint32_t sequence[] = {1, 3, 7, 15, 7, 3, 1};
     for (size_t k = 0; k < sizeof(sequence) / sizeof(sequence[0]); ++k) {

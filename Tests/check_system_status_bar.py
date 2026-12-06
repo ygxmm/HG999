@@ -1,4 +1,4 @@
-"""Status-bar source contract + compiled production predicate; not UIKit/device proof."""
+"""状态栏源码契约与已编译生产谓词；不是 UIKit/真机验证。"""
 import itertools
 import os
 from pathlib import Path
@@ -90,7 +90,7 @@ int main(void) {
         assert(actual == ((master && option) || native));
         ++samples;
     }
-    // Open on A, move to B, disable; the current native state, not A's old state, wins.
+    // 在 A 上启用，移至 B 后关闭；以当前原生状态为准，而非 A 的旧状态。
     for (int oldNative = 0; oldNative != 2; ++oldNative)
     for (int newNative = 0; newNative != 2; ++newNative) {
         assert(axs_hg999_systemStatusBarShouldHide(true, true));

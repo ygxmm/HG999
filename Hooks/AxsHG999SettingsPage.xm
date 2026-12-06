@@ -200,7 +200,7 @@ static const NSInteger AxsHG999LicenseRow = 1;
     }
 
     toggle.tag = indexPath.row;
-    // Redfruit's native settings uses the orange accent sampled from the native UISwitch.
+    // 红果原生设置采用从原生 UISwitch 取样得到的橙色强调色。
     toggle.onTintColor = [UIColor colorWithRed:(233.0 / 255.0)
                                          green:(126.0 / 255.0)
                                           blue:(49.0 / 255.0)

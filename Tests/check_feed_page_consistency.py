@@ -1,4 +1,4 @@
-"""Host production-policy + source-contract regression; not a UIKit UI test."""
+"""主机端生产策略与源码契约回归测试；不是 UIKit 界面测试。"""
 from pathlib import Path
 import re
 import subprocess
@@ -73,16 +73,16 @@ c = r'''
 #include "AxsHG999FeedPagePolicy.h"
 static int materialIsPortrait(double width, double height) { MATERIAL_POLICY }
 int main(void) {
-    /* Runtime counterexample: old native proposal 8*762=6096, item7=5964. */
+    /* 运行时反例：旧原生提议值 8*762=6096，而第 7 项为 5964。 */
     assert(8.0 * 762.0 - 7.0 * 852.0 == 132.0);
     double page = axs_hg999_feedPageHeight(1, 1, 393, 762, 393, 852);
     assert(page == 852);
     for (int i = 0; i < 64; i++) {
-        double original_item = page; /* Native section uses collection containerSize. */
-        double native_target = i * page; /* Native scroll uses uiContext.videoSize. */
+        double original_item = page; /* 原生 section 使用 collection containerSize。 */
+        double native_target = i * page; /* 原生滚动使用 uiContext.videoSize。 */
         assert(i * original_item - native_target == 0);
     }
-    /* Portrait/landscape/unknown share page slots, not renderer orientation. */
+    /* 竖屏/横屏/未知状态共用分页槽位，而非渲染器方向。 */
     const double materials[3][2] = {{720, 1280}, {1280, 720}, {0, 0}};
     for (int material = 0; material < 3; material++) {
         assert(materialIsPortrait(materials[material][0], materials[material][1]) == (material == 0));

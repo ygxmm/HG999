@@ -25,8 +25,7 @@ def function_body(text, signature):
 
 checks = {}
 
-# Reversible background-only contract. Static checks are paired with a tiny
-# state model; neither executes Objective-C nor substitutes for UIKit.
+# 可逆的仅背景契约。静态检查配合一个小型状态模型；两者均不执行 Objective-C，也不替代 UIKit。
 checks = {}
 state_helpers = source[source.find("static NSMutableDictionary *axs_hg999_tabBarState"):source.find("%hook SSTabBar")]
 root_check = function_body(source, "static BOOL axs_hg999_isRootTabBar")
@@ -83,8 +82,7 @@ def button_alpha_model(alpha, enabled):
 checks["模型：原生 alpha=0 被修复为 1，关闭后还原 0"] = button_alpha_model(0.0, True) == (1.0, 0.0)
 checks["模型：非零原生按钮 alpha 不被改写"] = button_alpha_model(0.4, True) == (0.4, 0.4)
 
-# Model foreground/background view values and cached native color across a late
-# native write and a preference-off lifecycle. This models the contract only.
+# 在延迟原生写入与偏好关闭生命周期之间，模拟前景/背景视图值及缓存的原生颜色；本模型仅描述契约。
 def reversible_model(native_color, alpha, hidden, writes):
     snapshot = (alpha, hidden)
     current_color, current_alpha, current_hidden = native_color, alpha, hidden

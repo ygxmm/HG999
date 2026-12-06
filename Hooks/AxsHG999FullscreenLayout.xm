@@ -147,7 +147,7 @@ BOOL axs_hg999_homeElementContextIsSelected(id context) {
     return list && context == axs_hg999_listPlayerForController(list);
 }
 
-// 只认该列表实际持有且仍作为 uiContext 的原生组件，不改其 portrait/landscape 缓存。
+// 只认该列表实际持有且仍作为 uiContext 的原生组件，不改其竖屏/横屏缓存。
 static FQVShortVideoListVCUIComponent *axs_hg999_uiComponentForList(UIViewController *controller) {
     FQVShortVideoListPlayer *player = axs_hg999_listPlayerForController(controller);
     if (![player respondsToSelector:@selector(uiComponent)] ||
@@ -403,7 +403,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
         if (isfinite(nativeSize.width) && isfinite(nativeSize.height) &&
             fabs(nativeSize.width - boundsSize.width) <= 0.5 && nativeSize.height > 0.0 &&
             nativeSize.height <= boundsSize.height + 0.5) {
-            // native section 取 collectionContext.containerSize；uiContext 仍保有原生页高。
+            // 原生 section 取 collectionContext.containerSize；uiContext 仍保有原生页高。
             originalHeight = nativeSize.height;
         } else if (frame.size.height < boundsSize.height - 1.0) {
             originalHeight = frame.size.height;
@@ -475,7 +475,7 @@ static void axs_hg999_updateVideoListViewport(UIViewController *listController) 
     if (activeListController == listController) {
         axs_hg999_refreshVideoFeedLayout();
     } else if (axs_hg999_activeEpisodeListController() == listController) {
-        // 也在功能关闭时协调：这会撤销旧 surface-only frame，而不会碰选集控件。
+        // 功能关闭时也协调：撤销旧的仅对 surface 生效的 frame，但不触碰选集控件。
         axs_hg999_refreshVisiblePlayerRenderCells(listController);
     }
 }
@@ -815,8 +815,8 @@ static void axs_hg999_restorePlayerRenderGeometry(AxsHG999PlayerRenderBinding *b
         return;
     }
 
-    // player仍持有本binding时，先独立恢复仍等于插件写值的缓存；
-    // owner已释放或media parent变化时，跳过不再归属旧cell的UIView frame。
+    // player 仍持有本 binding 时，先独立恢复仍等于插件写入值的缓存；
+    // owner 已释放或媒体父视图变化时，跳过不再归属旧单元格的 UIView frame。
     if (axs_hg999_playerCacheSelectorsAvailable(playerView)) {
         AxsHG999PlayerRects restored = state.baseline;
         FQVPlayer *player = (FQVPlayer *)playerView;
@@ -1010,7 +1010,7 @@ static void axs_hg999_applyBoundPlayerRenderGeometry(
     }
 
     // 原生 updatePlayerLayout/layoutSubviews 可能重设私有 renderer frame；
-    // 仅当 frame 仍是本轮原生基线或插件上次值时，才将实际视频面同步到 portrait cell bounds。
+    // 仅当 frame 仍是本轮原生基线或插件上次值时，才将实际视频面同步到竖屏 cell 的 bounds。
     CGRect currentRenderFrame = renderView.frame;
     BOOL rendererFrameOwned =
         CGRectEqualToRect(currentRenderFrame, state.baseline.renderFrame) ||

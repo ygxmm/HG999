@@ -1,4 +1,4 @@
-"""Check the welfare settings and native hook wiring, then replay the production visibility policy."""
+"""检查福利挂件设置与原生钩子接线，并回放生产可见性策略。"""
 from pathlib import Path
 import re
 import subprocess
@@ -71,21 +71,21 @@ program = r'''
 int main(void) {
     AxsHG999WelfarePendantVisibility first = {0};
     AxsHG999WelfarePendantVisibility second = {0};
-    // Enable after mounting a visible view. Repeated refreshes see the plugin's value.
+    // 可见视图挂载后启用；重复刷新应读取插件设定的值。
     assert(!axs_hg999_welfarePendantHidden(&first, false, false, false));
     assert(axs_hg999_welfarePendantHidden(&first, true, false, false));
     assert(axs_hg999_welfarePendantHidden(&first, true, false, true));
     assert(!axs_hg999_welfarePendantHidden(&first, false, false, true));
-    // A native hide during suppression must still be honored after disabling.
+    // 抑制期间发生的原生隐藏，在停用后仍须生效。
     assert(axs_hg999_welfarePendantHidden(&first, true, false, false));
     assert(axs_hg999_welfarePendantHidden(&first, true, true, true));
     assert(axs_hg999_welfarePendantHidden(&first, false, false, true));
-    // A native show is withheld until suppression ends, even if already hidden.
+    // 即使视图已隐藏，也要等抑制结束后才允许原生显示。
     assert(axs_hg999_welfarePendantHidden(&first, true, false, true));
     assert(axs_hg999_welfarePendantHidden(&first, true, true, false));
     assert(axs_hg999_welfarePendantHidden(&first, true, false, true));
     assert(!axs_hg999_welfarePendantHidden(&first, false, false, true));
-    // The same view can move to another window, and other views retain their own state.
+    // 同一视图可移动到另一个窗口，其他视图仍保留各自状态。
     assert(axs_hg999_welfarePendantHidden(&first, true, false, false));
     assert(axs_hg999_welfarePendantHidden(&second, true, false, true));
     assert(!axs_hg999_welfarePendantHidden(&first, false, false, true));

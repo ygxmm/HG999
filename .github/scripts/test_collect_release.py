@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host-only fixtures: real dpkg-deb, synthetic Mach-O, mocked Xcode/Theos evidence."""
+"""仅在主机运行的测试夹具：真实 dpkg-deb、合成 Mach-O，以及模拟的 Xcode/Theos 证据。"""
 import argparse
 import contextlib
 import importlib.util

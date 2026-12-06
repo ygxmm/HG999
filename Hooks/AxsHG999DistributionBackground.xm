@@ -99,7 +99,7 @@ static void axs_hg999_setDistributionGuideHidden(CALayer *guide, BOOL hidden) {
     if (sub == content) sub = nil;
 
     [UIView performWithoutAnimation:^{
-        // Retire old targets before styling their replacements, including swapped roles.
+        // 先停用旧目标，再为替代目标设置样式，包括两个目标交换角色的情况。
         if (self.contentFill.view != content) [self.contentFill restore];
         if (self.subFill.view != sub) [self.subFill restore];
         if (self.hiddenGuide != guide) [self restoreGuide];

@@ -9,8 +9,7 @@ static inline double axs_hg999_topBarOffset(double proposed, double contentWidth
     if (!isfinite(proposed)) return 0;
     if (!isfinite(contentWidth) || !isfinite(viewportWidth) || contentWidth < 0 || viewportWidth <= 0)
         return proposed;
-    // The owned top bar has zero adjusted insets. A viewport-sized content area
-    // must not retain the old native scroll offset (observed: 31pt with 273pt/273pt).
+    // 模块接管的顶部栏 adjusted insets 为零。内容区域宽度等于视口时，不应保留旧的原生滚动偏移（观测值：宽高均为 273pt 时偏移为 31pt）。
     double maximum = fmax(0, contentWidth - viewportWidth);
     return fmin(fmax(proposed, 0), maximum);
 }
@@ -77,8 +76,7 @@ static inline bool axs_hg999_topBarSlot(AxsHG999TopBarPlan plan, size_t index,
                                        double *x, double *length) {
     double extent = axs_hg999_topBarContentWidth(plan, metrics, viewport);
     if (!isfinite(extent) || index >= plan.count || !x || !length) return false;
-    // Keep the accepted native order, widths and spacing; center the compact
-    // group as a whole, not each item in an expanded equal-width slot.
+    // 保持已确认的原生顺序、宽度和间距；将紧凑组整体居中，而不是把每个项目分别放进扩展后的等宽槽位中。
     double groupWidth = (plan.visible - 1) * metrics.spacing;
     for (size_t i = 0; i < plan.count; ++i)
         if (!axs_hg999_topBarHidden(plan, i)) groupWidth += metrics.widths[i];

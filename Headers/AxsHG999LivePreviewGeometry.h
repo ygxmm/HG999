@@ -37,7 +37,7 @@ static inline bool axs_hg999_livePointValid(AxsHG999LivePoint point) {
 
 static inline bool axs_hg999_livePointEqual(AxsHG999LivePoint left,
                                              AxsHG999LivePoint right) {
-    /* UIKit 布局可有亚像素舍入；忽略极小噪声，避免误判为 native 改写。 */
+    /* UIKit 布局可有亚像素舍入；忽略极小噪声，避免误判为原生改写。 */
     return fabs(left.x - right.x) <= 0.25 && fabs(left.y - right.y) <= 0.25;
 }
 
@@ -70,7 +70,7 @@ static inline bool axs_hg999_liveAffineValid(AxsHG999LiveAffine transform) {
         axs_hg999_liveFinite(transform.tx) && axs_hg999_liveFinite(transform.ty);
 }
 
-/* 只接受能由 axis-aligned 窗口矩形准确表达的变换；斜切/任意旋转未知即拒绝。 */
+/* 只接受能由与坐标轴对齐的窗口矩形准确表达的变换；斜切/任意旋转未知时即拒绝。 */
 static inline bool axs_hg999_liveAffineRectIsAxisAligned(AxsHG999LiveAffine transform) {
     if (!axs_hg999_liveAffineValid(transform)) return false;
     double scale = fmax(1.0, fmax(fmax(fabs(transform.a), fabs(transform.b)),
@@ -185,7 +185,7 @@ static inline double axs_hg999_liveControlLiftWithinHitBounds(
     return lift;
 }
 
-/* 若当前 center 仍是本模块最后写入值，沿用原生基线；native later write 则重新基线。 */
+/* 若当前 center 仍是本模块最后写入值，沿用原生基线；若之后有原生写入，则重新建立基线。 */
 static inline AxsHG999LivePoint axs_hg999_livePlacementObserve(AxsHG999LivePlacement *placement,
                                                                 AxsHG999LivePoint currentCenter) {
     if (placement && placement->active &&

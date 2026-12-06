@@ -1,8 +1,6 @@
 #import "AxsHG999Private.h"
 
-// The root settings list uses one continuous native group per section. Keep
-// the original section mapping, but inset this single custom card's background
-// from the cell bottom so it has its own visible 8pt gap from the next native row.
+// 根设置列表每个分区使用一个连续的原生分组。保留原有分区映射，仅将这个自定义卡片背景上移，使其与单元格底部之间留出间距，从而与下一原生行形成可见的 8pt 间隙。
 @interface AxsHG999SettingsEntryCardBackgroundView : UIView
 @property (nonatomic, strong) UIView *cardView;
 @end

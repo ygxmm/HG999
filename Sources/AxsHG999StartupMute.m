@@ -21,7 +21,7 @@ static IMP axs_hg999_originalStartObservingSystemVolumeAsync;
 static id axs_hg999_preferencesObserver;
 static NSArray *axs_hg999_applicationObservers;
 
-// Verified in the com.phoenix.video 7.4.7.32 class-dump.
+// 已通过 com.phoenix.video 7.4.7.32 的 class-dump 验证。
 @interface FQVVolumeManager : NSObject
 - (void)postVolumeChangedWithVolume:(double)volume explicit:(BOOL)explicitChange;
 + (void)startObservingSystemVolumeAsync;
@@ -85,8 +85,7 @@ static NSString *axs_hg999_currentAudioRouteSignature(AVAudioSession *session) {
     NSAssert(NSThread.isMainThread, @"volume KVO setup must run on main");
     if (self.observing) return;
     self.session = [AVAudioSession sharedInstance];
-    // Establish a baseline before listening; no Initial KVO option means launch volume
-    // cannot be mistaken for a button press.
+    // 开始监听前先建立基线；未使用 Initial KVO 选项，因此启动时的音量不会被误认为按键操作。
     [self refreshBaseline];
     @try {
         [self.session addObserver:self forKeyPath:@"outputVolume"
@@ -94,7 +93,7 @@ static NSString *axs_hg999_currentAudioRouteSignature(AVAudioSession *session) {
                           context:(__bridge void *)self];
         self.observing = YES;
     } @catch (__unused NSException *exception) {
-        // The verified FQVVolumeManager callback remains active if KVO is unavailable.
+        // 若 KVO 不可用，已验证的 FQVVolumeManager 回调仍会保持启用。
     }
 }
 
@@ -119,8 +118,7 @@ static NSString *axs_hg999_currentAudioRouteSignature(AVAudioSession *session) {
     BOOL shouldRelease = axs_hg999_mute_output_volume_changed(
         self.hasBaseline, self.lastVolume, volume, YES, YES);
 
-    // Advance the baseline even for background or route-driven changes so that a
-    // later foreground transition cannot replay them as a user volume-key event.
+    // 即使音量变化由后台状态或音频路由变化触发，也要更新基线，避免之后回到前台时将其重新识别为用户按下音量键事件。
     self.lastVolume = volume;
     self.routeSignature = route;
     self.hasBaseline = YES;

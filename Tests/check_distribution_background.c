@@ -13,7 +13,7 @@ int main(void) {
                AxsHG999DistributionDefer);
     }
 
-    // Reentrant layout and close notifications must not commit during native repaint.
+    // 原生重绘期间，重入布局和关闭通知不得提交。
     assert(axs_hg999_distributionBackgroundAction(true, true, true, 2) == AxsHG999DistributionDefer);
     assert(axs_hg999_distributionBackgroundAction(true, true, false, 1) == AxsHG999DistributionDefer);
     assert(axs_hg999_distributionBackgroundAction(true, true, false, 0) == AxsHG999DistributionRestore);

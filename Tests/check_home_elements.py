@@ -1,4 +1,4 @@
-"""首页元素 source contracts + actual production C + abstract events; NOT UIKit/device evidence."""
+"""首页元素源码契约 + 实际生产 C 策略 + 抽象事件；不是 UIKit/真机证据。"""
 from pathlib import Path
 import re
 import shutil
@@ -111,7 +111,7 @@ for selector, setting in (("shouldAddAiUsageView", "axs_hg999_hideHomeAuthorDecl
     effective = body(settings, r"BOOL\s+" + setting + r"\s*\([^;{}]*\)\s*\{")
     checks[selector + " includes master switch"] = "axs_hg999_isEnabled]" in effective and "&&" in effective
 
-# Author declarations are per-video managers sharing the active home-list context.
+# 作者声明对应按视频归属的管理器；各管理器共享当前首页列表上下文。
 author_gate = body(source, r"^-\s*\(BOOL\)\s*shouldAddAiUsageView\s*\{")
 checks["author gate scopes by home-list context, not only currently playing video"] = (
     "axs_hg999_homeElementContextIsSelected(owner.vcContext)" in author_gate
@@ -120,7 +120,7 @@ checks["toggle refresh iterates every weakly registered per-video owner"] = (
     "for (SSShortVideoInsertDecorationViewManager *owner in axs_hg999_homeElementOwners().allObjects)" in refresh
     and "axs_hg999_refreshHomeElementOwner(owner)" in refresh)
 
-# Locate native refresh work by behavior rather than imposing a private helper name.
+# 按行为定位原生刷新逻辑，不强制要求私有 helper 名称。
 workers = []
 for match in re.finditer(r"(?:static\s+)?(?:void|BOOL)\s+(axs_hg999_\w+)\s*\([^;{}]*\)\s*\{", source):
     worker = body(source, re.escape(match.group(0)))
@@ -192,7 +192,7 @@ checks["all abstract display decisions use all 16 actual production outputs"] = 
 
 
 class Owner:
-    """Abstract identity only, not an Objective-C/UIView substitute."""
+    """仅抽象对象身份，不替代 Objective-C/UIView。"""
     def __init__(self, model="A"):
         self.model = model
         self.context = "selected-home"
@@ -209,7 +209,7 @@ class Owner:
 
 
 class Events:
-    """Queue and reuse abstraction; decisions come from the compiled production table."""
+    """队列与复用抽象；决策来自已编译的生产表。"""
     def __init__(self):
         self.master, self.author, self.rank, self.series = True, False, False, False
         self.ads = False
@@ -227,7 +227,7 @@ class Events:
         self.pending = False
         self.transactions += 1
         for owner in list(self.owners):
-            # Same-owner current binding; invalid stale managers cannot update a new binding.
+            # 同一 owner 的当前绑定；无效的陈旧管理器不得更新新绑定。
             if not owner.handler_owned or owner.manager_binding != (owner.context, weakref.ref(owner), owner.model):
                 continue
             home_bound = owner.context == self.selected
@@ -245,7 +245,7 @@ ROUTE_OTHER, ROUTE_RANK, ROUTE_CIRCLE, ROUTE_NONE = range(4)
 
 
 def reason_route(schema):
-    """URL parsing abstraction only; production uses NSURLComponents."""
+    """仅为 URL 解析抽象；生产实现使用 NSURLComponents。"""
     try:
         url = urlsplit(schema)
         if url.scheme.lower() != "sslocal" or url.path not in ("", "/"):

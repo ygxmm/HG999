@@ -72,8 +72,7 @@ BOOL axs_hg999_canChangeTopBarItem(NSInteger type) {
 static void axs_hg999_requestTopBarLayout(void) {
     SSHGBookStoreCategoryTitleView *title = axs_hg999_homeForTopBar().simpleTabView;
     [title setNeedsLayout];
-    // Settings can obscure the home page: do not leave the new plan pending until a
-    // later incidental scroll/layout. The same layoutSubviews coordinator commits it.
+    // 设置页可能遮挡首页：不要让新方案一直处于待处理状态，等到之后偶然发生滚动/布局时才提交；由同一个 layoutSubviews 协调器立即完成提交。
     [title layoutIfNeeded];
 }
 
@@ -117,7 +116,7 @@ BOOL axs_hg999_setTopBarItemHidden(NSInteger type, BOOL hidden) {
 
 - (CGPoint)axs_hg999_constrainedContentOffset:(CGPoint)offset {
     UICollectionView *collection = self.collectionView;
-    // Use the owned layout's content size, not a transient native contentSize.
+    // 使用模块自有布局的内容尺寸，而不是暂时的原生 contentSize。
     CGSize content = [self collectionViewContentSize];
     offset.x = axs_hg999_topBarOffset(offset.x, content.width, CGRectGetWidth(collection.bounds));
     return offset;
@@ -237,8 +236,7 @@ static AxsHG999TopBarPlan axs_hg999_homeTopBarPlan(SSHGBookStoreCategoryTitleVie
     return plan;
 }
 
-// The native category view may lay out/reuse a cell after our previous commit.
-// An unchanged preference mask does not prove that the displayed cells still match it.
+// 原生分类视图可能在上次提交后再次布局或复用单元格。偏好掩码未变化，并不能证明当前显示的单元格仍与该掩码一致。
 static BOOL axs_hg999_topBarCellsNeedCommit(AxsHG999TopBarLayout *layout) {
     UICollectionView *collection = layout.collectionView;
     if (!CGSizeEqualToSize(layout.committedBoundsSize, collection.bounds.size)) return YES;
@@ -279,7 +277,7 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
         return;
     }
 
-    // Swap only the layout; the category view still owns every model, cell and selection index.
+    // 只替换布局；分类视图仍负责管理所有模型、单元格和选择索引。
     updating = YES;
     [UIView performWithoutAnimation:^{
         if (!next.hidden) {
@@ -308,8 +306,8 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
             layout.plan = next;
             layout.metrics = metrics;
             if (!owned) [collection setCollectionViewLayout:layout animated:NO];
-            // Refresh native cell state before committing the new visible-item geometry.
-            // Invalidating a flow layout alone can leave old reused/hidden cells on screen.
+            // 提交新的可见项目几何前，先刷新原生单元格状态。
+            // 仅使 flow layout 失效，可能会让复用过的旧单元格或被隐藏的单元格继续显示在屏幕上。
             [title refreshState];
             [collection reloadData];
             [layout invalidateLayout];
@@ -356,8 +354,7 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
 
 %end
 
-// Only the category collection currently bound to our owned home top bar is changed.
-// Native category auto-centering must not reuse offsets computed for five old slots.
+// 只修改当前绑定到模块自有首页顶部栏的分类 collection。原生分类自动居中不能沿用根据旧五个槽位计算出的偏移。
 %hook FQRJXCategoryCollectionView
 - (void)setContentOffset:(CGPoint)offset {
     AxsHG999TopBarLayout *layout = axs_hg999_ownedTopBarCollection(self);
@@ -369,7 +366,7 @@ static void axs_hg999_applyTopBarLayout(SSHGBookStoreCategoryTitleView *title) {
 }
 - (void)layoutSubviews {
     %orig;
-    // Covers UIKit's private/internal bounds updates as well as public setters.
+    // 覆盖 UIKit 的私有/内部 bounds 更新以及公开 setter。
     axs_hg999_normalizeTopBarOffset(self);
 }
 %end

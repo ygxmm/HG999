@@ -165,7 +165,7 @@ jobs:
             --packages ./packages \
             --output "./release-assets/${{ matrix.build_variant }}"
 
-      # Artifacts only. The operator verifies all three variants together before release.
+      # 仅上传构建制品；发布前由操作者统一校验三种环境。
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:

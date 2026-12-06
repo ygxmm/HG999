@@ -2,7 +2,7 @@
 
 #include <stdbool.h>
 
-// Pure predicates shared with the host-side event contract test.
+// 纯判定函数，供宿主侧事件契约测试共用。
 static inline bool axs_hg999_mute_snapshot_enabled(bool masterEnabled,
                                                     bool featureEnabled) {
     return masterEnabled && featureEnabled;

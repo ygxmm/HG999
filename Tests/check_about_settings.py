@@ -1,4 +1,4 @@
-"""Source contracts for the two information rows and their bundled text."""
+"""关于两条信息项及其附带文本的源码契约。"""
 import ast
 from pathlib import Path
 import re

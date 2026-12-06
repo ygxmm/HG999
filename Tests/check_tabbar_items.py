@@ -16,7 +16,7 @@ items = read('Sources/AxsHG999TabBarItems.m')
 settings = read('Sources/AxsHG999FullscreenSetting.m')
 hooks = read('Hooks/AxsHG999VideoFullscreen.xm')
 private = read('Headers/AxsHG999Private.h')
-# Enumerate with the standard library so macOS runners do not need rg.
+# 使用标准库枚举文件，使 macOS 运行器无需依赖 rg。
 allhooks = '\n'.join(path.read_text() for path in sorted((root / 'Hooks').rglob('*.xm'))
     if path.is_file())
 options_builder = items.partition('NSArray<NSDictionary *> *axs_hg999_tabBarItemOptions(void) {')[2].partition('\nstatic BOOL axs_hg999_horizontal(')[0]

@@ -209,7 +209,7 @@ int main(void) {
     assert(axs_hg999_bottomGradientAtOldEdge((CGRect){{0,483},{393,280}}, native, expanded));
     assert(!axs_hg999_bottomGradientAtOldEdge((CGRect){{0,483},{393,280}}, native, native));
     assert(!axs_hg999_bottomGradientAtOldEdge((CGRect){{0,0},{393,108}}, native, expanded));
-    // Captured homepage case: the gradient stops at 762 while video reaches 852.
+    // 捕获的首页场景：渐变层止于 762，而视频延伸至 852。
     CGRect homeNative = {{0,0},{393,762}}, homeShade = {{0,482},{393,280}};
     assert(axs_hg999_bottomGradientAtOldEdge(homeShade, homeNative, viewport));
     assert(!axs_hg999_bottomGradientAtOldEdge(homeShade, homeNative, homeNative));

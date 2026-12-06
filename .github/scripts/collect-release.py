@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Collect one native build; verify all three downloaded artifacts before release.
+"""收集单环境原生构建产物，并在发布前联合校验下载的三环境制品。
 
-collect requires macOS/Xcode, dpkg-deb and the actual Theos checkout.
-verify-all requires Python 3 and dpkg-deb, never builds or publishes anything.
+collect 需要 macOS/Xcode、dpkg-deb 和实际检出的 Theos 源码。
+verify-all 仅需 Python 3 与 dpkg-deb，不执行构建或发布。
 """
 import argparse
 import hashlib
@@ -50,7 +50,7 @@ def digest(data):
 
 
 def dylib_imports(data, order):
-    """Read LC_LOAD_* names; an install name or a string in __cstring is not an import."""
+    """读取 LC_LOAD_* 的依赖名称；安装名称或 __cstring 中的字符串不算导入依赖。"""
     count, length = struct.unpack_from(order + "II", data, 16)
     cursor, end = 32, 32 + length
     require(end <= len(data) and count <= length // 8, "invalid Mach-O load command table")
@@ -73,7 +73,7 @@ def dylib_imports(data, order):
 
 
 def fat_slices(data):
-    """Check the FAT table, MH_DYLIB headers and imports of both slices."""
+    """校验通用二进制架构表，以及两个切片的 MH_DYLIB 头和导入依赖。"""
     require(len(data) >= 8, "truncated Mach-O")
     formats = {b"\xca\xfe\xba\xbe": (">", False), b"\xbe\xba\xfe\xca": ("<", False),
                b"\xca\xfe\xba\xbf": (">", True), b"\xbf\xba\xfe\xca": ("<", True)}
@@ -156,7 +156,7 @@ def inspect_deb(deb, variant, version):
 
 
 def toolchain_evidence(theos):
-    """Record actual checkout files: RootHide has no rootless /var/jb prefix."""
+    """记录实际检出的工具链文件；RootHide 不使用 Rootless 的 /var/jb 前缀。"""
     relative = ("vendor/mod/roothide/package.mk", "vendor/mod/roothide/package/deb.mk",
                 "vendor/mod/rootless/package.mk", "vendor/mod/rootless/package/deb.mk",
                 "makefiles/instance/tweak.mk")
@@ -203,7 +203,7 @@ def collect(args):
     filename = "{}_{}_{}.deb".format(PACKAGE, args.version, facts["architecture"])
     shutil.copyfile(packages[0], args.output / filename)
     if args.variant == "rootful":
-        # Exact payload bytes; no resigning, lipo thinning, or copying from .theos/obj.
+        # 原样保留包内载荷字节；不重签、不用 lipo 裁剪，也不从 .theos/obj 复制。
         (args.output / "AxsHG999.dylib").write_bytes(dylib)
     report = {"schema_version": 1, "variant": args.variant, "source_sha": args.source_sha,
               **facts, "native_lipo_architectures": sorted(arches), "toolchain": evidence,
@@ -248,7 +248,7 @@ def verify_all(args):
         for evidence in toolchain["scheme_files"].values():
             require(digest(evidence["text"].encode()) == evidence["sha256"], "packaging rule evidence hash mismatch")
         reports.append(report)
-    # A moving Theos branch must not silently produce a mixed-toolchain release.
+    # 防止 Theos 分支在构建期间变化，导致一次发布混用不同版本的工具链。
     require(all(report["toolchain"] == reports[0]["toolchain"] for report in reports),
             "matrix toolchains differ; rebuild all variants from the same toolchain")
     result = {"verified": True, "source_sha": args.source_sha, "version": args.version,

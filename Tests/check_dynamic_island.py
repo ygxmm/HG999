@@ -1,4 +1,4 @@
-"""Check the Dynamic Island settings, publication hooks and enable/disable transitions."""
+"""检查灵动岛设置、发布钩子及启用/停用状态转换。"""
 from pathlib import Path
 import plistlib
 import re

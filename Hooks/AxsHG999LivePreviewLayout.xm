@@ -34,7 +34,7 @@ static CGRect axs_hg999_cgRect(AxsHG999LiveRect rect) {
     return CGRectMake(rect.x, rect.y, rect.width, rect.height);
 }
 
-/* 由 UIKit 的点转换采样出精确的二维 affine；非轴对齐的斜切/任意旋转保守拒绝。 */
+/* 通过 UIKit 的点转换采样得到精确的二维仿射变换；对于不与坐标轴对齐的斜切/任意旋转，保守拒绝。 */
 static BOOL axs_hg999_liveAffineToWindow(UIView *view, UIWindow *window,
                                          AxsHG999LiveAffine *result) {
     if (!view || !window || view.window != window || !result) return NO;
@@ -108,7 +108,7 @@ static BOOL axs_hg999_liveControllerStable(UIViewController *controller, UIWindo
         controller.transitionCoordinator == nil;
 }
 
-/* 只接受实际选中的 root customTabBar 与其当前选中直播预览，presentation/导航转场期间保守停用。 */
+/* 只接受实际选中的 root customTabBar 与其当前选中的直播预览，呈现或导航转场期间保守停用。 */
 static BOOL axs_hg999_liveRootAndBar(UIView *preview, UIWindow *window,
                                      SSTabBarController **rootOut, SSTabBar **barOut) {
     SSTabBarController *root = axs_hg999_rootTabBarController();
@@ -157,7 +157,7 @@ static BOOL axs_hg999_liveHitPath(UIView *controls, UIWindow *window,
     return reachedWindow;
 }
 
-/* 输出父视图 center 的局部 delta；几何全在 window 坐标中计算，留白取原生控件到 viewport 底缘的间距。 */
+/* 输出父视图 center 的局部 delta；几何全在 window 坐标中计算，留白取原生控件到视口底缘的间距。 */
 static double axs_hg999_liveOffset(SSFeedLivePreviewStatusView *status, UIView *controls,
                                    AxsHG999LivePlacement *placement,
                                    AxsHG999LivePoint currentCenter,

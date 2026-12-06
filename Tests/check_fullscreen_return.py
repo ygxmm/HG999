@@ -1,4 +1,4 @@
-"""Static ObjC wiring + host replay using production C geometry; not device UI proof."""
+"""静态核对 ObjC 接线并用生产 C 几何规则做主机端回放；不是设备界面验证。"""
 from pathlib import Path
 import re
 import shutil
@@ -84,9 +84,9 @@ for name, passed in checks.items():
 if not all(checks.values()):
     raise SystemExit(1)
 
-# Only the four extracted C functions below execute production code. The Python
-# identity/snapshot/callback model is an explicit host abstraction of the inspected
-# ObjC wiring, NOT execution of UIKit, Logos hooks, or device constraint timing.
+# 下面只有提取出的四个 C 函数会执行生产代码。Python 的
+# 身份/快照/回调模型只是对已检查 ObjC 接线的主机端抽象，
+# 并未执行 UIKit、Logos 钩子或设备约束时序。
 import ctypes
 from dataclasses import dataclass
 from collections import namedtuple
@@ -166,7 +166,7 @@ class LayoutFailure(RuntimeError):
 
 @dataclass
 class Model:
-    # IDs stand for object identities, not equal model titles/contents.
+    # ID 表示对象身份，而非相同的模型标题/内容。
     master: bool = True
     feature: bool = True
     home: bool = True
@@ -218,8 +218,8 @@ class Model:
                                     c_rect(self.frame), c_rect(state.applied)))
 
     def native_control_layout(self):
-        # Synchronous callback, not just an applying=True/False simulation:
-        # native internals first, then the same post-orig owner/reconcile route.
+        # 同步回调，不只是对 applying=True/False 的模拟：
+        # 先执行原生内部逻辑，再走同一条 orig 后 owner/reconcile 路径。
         self.depth += 1
         self.max_depth = max(self.max_depth, self.depth)
         assert self.depth < 8, 'unbounded host-model layout recursion'
@@ -249,8 +249,8 @@ class Model:
         try:
             owns = self.owns()
             baseline = self.snapshot.baseline if owns else self.frame
-            # Model only this bug's landscape route. Off/non-home/transition
-            # means heightLimit=0 -> restore; it is NOT an early no-op.
+            # 仅建模此问题的横屏路径。关闭/非首页/过渡状态
+            # 意味着 heightLimit=0 -> restore；并非提前无操作。
             eligible = (self.master and self.feature and self.home and
                         self.cell_bounds.height > 762.5 and self.descendant and
                         self.model == self.current_model and self.model != 0 and
@@ -269,7 +269,7 @@ class Model:
                 self.write_frame(target)
             else:
                 state = self.snapshot
-                self.snapshot = None  # production clears before native layout/reentry
+                self.snapshot = None  # 生产实现会在原生布局/重入前清空
                 if not owns:
                     return
                 target = rect(lib.original_rect(c_rect(state.baseline),
@@ -280,15 +280,15 @@ class Model:
             self.guard = False
 
     def exit_completed(self):
-        # The production exit hook is disabled in either off state; an ordinary
-        # cell/control refresh still routes to restore instead of creating state.
+        # 生产退出钩子在任一关闭状态下均被禁用；普通 cell/control 刷新仍会
+        # 进入恢复已有快照的路径，而不是创建新状态。
         if (self.captured_context != self.context or not self.list_owned or self.full or
                 not self.master or not self.feature or not self.home or
                 not self.collection_owned or not self.same_window or
                 self.context != self.list_context or not self.mounted_owner()):
             return
         self.reconcile()
-        self.native_control_layout()  # even when root frame was already equal
+        self.native_control_layout()  # 即使根 frame 已相等也调用原生 control layout
 
 
 def correct(state):
@@ -305,7 +305,7 @@ def clamped():
 
 
 def run_scenarios():
-    # Direct checks execute production rect/restore code, not Python equivalents.
+    # 直接检查执行生产 rect/restore 代码，而非 Python 等价实现。
     assert rect(lib.control_target(c_rect(FULL), 762)) == LIMITED
     assert lib.can_restore(c_rect(FULL), c_rect(FULL), c_rect(LIMITED), c_rect(LIMITED))
     assert not lib.can_restore(c_rect(FULL), c_rect(LIMITED), c_rect(LIMITED), c_rect(LIMITED))
@@ -316,13 +316,13 @@ def run_scenarios():
     s.reconcile()
     assert s.frame == FULL and s.writes == 0 and s.snapshot is None
     s.full = False
-    s.exit_completed()  # no subsequent cell-layout event is supplied
+    s.exit_completed()  # 后续不会再触发 cell 布局事件
     correct(s)
-    s.frame = FULL  # later native writer, not a plugin write
+    s.frame = FULL  # 后续由原生写入者修改，不是插件写入
     s.native_control_layout()
     correct(s)
     assert s.writes == 2
-    s.progress = 852  # equal root, stale native internals
+    s.progress = 852  # 根 frame 相等，但原生内部状态已过期
     before = s.writes
     s.exit_completed()
     correct(s)
@@ -337,8 +337,8 @@ def run_scenarios():
     correct(s)
     print('PASS host model: transient modal gate then a real control-layout event')
 
-    # Exit hooks are intentionally gated off; normal cell/control refresh is the
-    # route which restores an already-owned snapshot in the off state.
+    # 退出钩子有意禁用；普通 cell/control 刷新才会在关闭状态下
+    # 恢复仍归属本插件的已有快照。
     for master, feature in ((False, True), (True, False), (False, False)):
         s = clamped()
         s.master, s.feature = master, feature
@@ -357,7 +357,7 @@ def run_scenarios():
     s.feature = False
     s.reconcile()
     assert s.frame == native_new and s.snapshot is None and s.writes == 1
-    # The production ownership guard must also refuse changed cell bounds.
+    # 生产所有权保护也必须拒绝已变化的 cell 边界。
     s = clamped()
     s.cell_bounds = LIMITED
     s.master = False
@@ -365,7 +365,7 @@ def run_scenarios():
     assert s.frame == LIMITED and s.snapshot is None and s.writes == 1
     print('PASS production restore policy + host model: preserve newer native frame/bounds')
 
-    # A different current model must not receive the old model's baseline.
+    # 当前模型不同，不得接收旧模型的基线。
     s = clamped()
     old_snapshot = s.snapshot
     s.model = s.current_model = s.control_model = 102
@@ -373,7 +373,7 @@ def run_scenarios():
     s.reconcile()
     assert old_snapshot.model != s.model
     assert s.frame == LIMITED and s.snapshot is None and s.writes == 1
-    # The old exit callback belongs to the old context, not the rebound cell.
+    # 旧退出回调属于旧上下文，不属于重新绑定后的 cell。
     s = Model(context=202, list_context=202, control_context=202, captured_context=201)
     s.exit_completed()
     assert s.writes == s.layouts == 0 and s.snapshot is None
@@ -389,11 +389,10 @@ def run_scenarios():
         before = s.layouts
         s.exit_completed()
         assert s.writes == 0 and s.layouts == before, field
-    # Even with an existing snapshot, a control still bound to the old model
-    # must not drive a write; the later cell refresh can retire that snapshot.
+    # 即使已有快照，仍绑定旧模型的 control 也不得触发写入；后续 cell 刷新可清理该快照。
     s = clamped()
     old_snapshot = s.snapshot
-    s.model = s.current_model = 102  # control_model deliberately remains 101
+    s.model = s.current_model = 102  # control_model 仍为 101
     s.native_control_layout()
     s.exit_completed()
     assert s.writes == 1 and s.snapshot is old_snapshot
@@ -402,10 +401,10 @@ def run_scenarios():
     assert s.snapshot is None and s.writes == 1 and s.frame == LIMITED
     print('PASS host model: control self-binding/current model/window/mount gates')
 
-    s = clamped()  # apply synchronously called native_layout -> same post-orig route
+    s = clamped()  # apply 同步调用 native_layout -> 同一条 orig 后路径
     assert s.transactions == 1 and s.blocked_nested == 1 and s.depth == 0
     s.feature = False
-    s.reconcile()  # restore synchronously invokes that identical nested route
+    s.reconcile()  # restore 同步调用相同的嵌套路径
     assert s.writes == 2 and s.transactions == 2 and s.blocked_nested == 2
     assert s.snapshot is None and not s.guard and s.max_depth == 1
     for field in ('recycling', 'render_applying', 'guard'):
@@ -425,7 +424,7 @@ def run_scenarios():
     else:
         raise AssertionError('apply exception was not delivered')
     assert not s.guard and s.depth == 0 and s.frame == LIMITED and s.snapshot
-    s.exit_completed()  # retry can enter again, even though root already matches
+    s.exit_completed()  # 即使根 frame 已匹配，也可再次进入重试
     correct(s)
     assert s.transactions >= 2 and s.writes == 1
     s.feature = False
