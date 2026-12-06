@@ -33,10 +33,11 @@ changed = body(home, "- (void)axs_hg999_homeSettingSwitchChanged:")
 checks = {
     "Sources wildcard 自动编入首页设置，无需改 Makefile":
         "$(wildcard Hooks/*.xm Sources/*.m)" in read("Makefile") and bool(home),
-    "主功能末尾追加福利挂件开关，隐藏首页分类入口保留第三项":
+    "主功能末尾追加状态栏开关，既有开关与隐藏首页入口保留":
         "AxsHG999DynamicIslandOptionRow = 5" in page
         and "AxsHG999WelfarePendantOptionRow = 6" in page
-        and "AxsHG999BooleanOptionCount = AxsHG999WelfarePendantOptionRow + 1" in page
+        and "AxsHG999SystemStatusBarOptionRow = 7" in page
+        and "AxsHG999BooleanOptionCount = AxsHG999SystemStatusBarOptionRow + 1" in page
         and "if (section == 1) return 3;" in page,
     "隐藏首页分类可压栈打开并沿用现有导航身份":
         '@"隐藏首页"' in page

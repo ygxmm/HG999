@@ -1,6 +1,7 @@
 #pragma once
 
 #import "AxsHG999NativeInterfaces.h"
+#import "AxsHG999SystemStatusBarPolicy.h"
 
 // 插件自身的类、配置和模块入口；红果接口只在集中头中声明。
 @interface AxsHG999Config : NSObject
@@ -94,6 +95,9 @@ BOOL axs_hg999_isDynamicIslandBlocked(void);
 BOOL axs_hg999_setDynamicIslandBlocked(BOOL blocked);
 BOOL axs_hg999_isWelfarePendantBlocked(void);
 BOOL axs_hg999_setWelfarePendantBlocked(BOOL blocked);
+BOOL axs_hg999_isSystemStatusBarHidden(void);
+BOOL axs_hg999_setSystemStatusBarHidden(BOOL hidden);
+void axs_hg999_refreshSystemStatusBar(void);
 void axs_hg999_refreshVideoTabBarAppearance(void);
 void axs_hg999_refreshLivePreviewControls(void);
 void axs_hg999_refreshVideoFeedLayout(void);

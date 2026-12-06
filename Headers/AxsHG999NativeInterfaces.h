@@ -61,6 +61,15 @@
 @end
 
 // 根导航及标签栏
+@interface FQReaderSaaSBaseNavigationController : UINavigationController
+- (UIViewController *)childViewControllerForStatusBarStyle;
+- (UIViewController *)childViewControllerForStatusBarHidden;
+@end
+
+@interface FQVModalNavigationController : UINavigationController
+- (UIViewController *)childViewControllerForStatusBarHidden;
+@end
+
 @interface SSTabBarAppearanceStyle : NSObject
 @property (nonatomic, assign) double ratio;
 @property (nonatomic, assign) BOOL darkMode;

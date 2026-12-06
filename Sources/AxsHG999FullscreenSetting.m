@@ -134,6 +134,19 @@ BOOL axs_hg999_setWelfarePendantBlocked(BOOL blocked) {
     return axs_hg999_writeBooleanPreference(axs_hg999_blockWelfarePendantKey, blocked);
 }
 
+static NSString * const axs_hg999_hideSystemStatusBarKey = @"hide_system_status_bar";
+
+BOOL axs_hg999_isSystemStatusBarHidden(void) {
+    id value = [[AxsHG999Config axs_hg999_shared]
+        axs_hg999_valueForKey:axs_hg999_hideSystemStatusBarKey defaultValue:@NO];
+    return [value isKindOfClass:NSNumber.class] && [value boolValue];
+}
+
+BOOL axs_hg999_setSystemStatusBarHidden(BOOL hidden) {
+    // 保存成功后的统一 reload 会在主队列刷新，也覆盖外部修改与主开关。
+    return axs_hg999_writeBooleanPreference(axs_hg999_hideSystemStatusBarKey, hidden);
+}
+
 // 首页三项独立保存，不继承旧全屏键；界面读原始值，Hook 读含主开关的有效值。
 static NSString * const axs_hg999_hideHomeAuthorDeclarationKey = @"hide_home_author_declaration";
 static NSString * const axs_hg999_hideHomeRankBannerKey = @"hide_home_rank_banner";
