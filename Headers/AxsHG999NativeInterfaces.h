@@ -652,3 +652,25 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 - (void)didDisplay;
 - (void)requestCoordinatedLeftContainerLayoutRefresh;
 @end
+
+// 红果 7.4.7.32 的原生福利挂件视图。
+@interface SSWelfarePendantCloseView : UIView
+@end
+
+@interface SSPendantAssembleView : UIView
+@end
+
+@interface SSCyberStudioPendantAssembleView : UIView
+@end
+
+@interface SSWelfareGoldCoinPendantView : UIView
+@end
+
+@interface SSWelfarePendantCircleView : UIView
+@end
+
+@interface SSWelfarePendantBookCouponView : UIView
+@end
+
+@interface SSWelfarePendantHiddenArrowView : UIView
+@end

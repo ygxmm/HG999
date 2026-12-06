@@ -92,6 +92,8 @@ BOOL axs_hg999_isStartupMuteEnabled(void);
 BOOL axs_hg999_setStartupMuteEnabled(BOOL enabled);
 BOOL axs_hg999_isDynamicIslandBlocked(void);
 BOOL axs_hg999_setDynamicIslandBlocked(BOOL blocked);
+BOOL axs_hg999_isWelfarePendantBlocked(void);
+BOOL axs_hg999_setWelfarePendantBlocked(BOOL blocked);
 void axs_hg999_refreshVideoTabBarAppearance(void);
 void axs_hg999_refreshLivePreviewControls(void);
 void axs_hg999_refreshVideoFeedLayout(void);

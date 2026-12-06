@@ -122,6 +122,18 @@ BOOL axs_hg999_setDynamicIslandBlocked(BOOL blocked) {
     return axs_hg999_writeBooleanPreference(axs_hg999_blockDynamicIslandKey, blocked);
 }
 
+static NSString * const axs_hg999_blockWelfarePendantKey = @"block_welfare_pendant";
+
+BOOL axs_hg999_isWelfarePendantBlocked(void) {
+    id value = [[AxsHG999Config axs_hg999_shared]
+        axs_hg999_valueForKey:axs_hg999_blockWelfarePendantKey defaultValue:@NO];
+    return [value isKindOfClass:NSNumber.class] && [value boolValue];
+}
+
+BOOL axs_hg999_setWelfarePendantBlocked(BOOL blocked) {
+    return axs_hg999_writeBooleanPreference(axs_hg999_blockWelfarePendantKey, blocked);
+}
+
 // 首页三项独立保存，不继承旧全屏键；界面读原始值，Hook 读含主开关的有效值。
 static NSString * const axs_hg999_hideHomeAuthorDeclarationKey = @"hide_home_author_declaration";
 static NSString * const axs_hg999_hideHomeRankBannerKey = @"hide_home_rank_banner";

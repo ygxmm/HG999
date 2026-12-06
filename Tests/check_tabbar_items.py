@@ -21,9 +21,9 @@ allhooks = '\n'.join(path.read_text() for path in sorted((root / 'Hooks').rglob(
     if path.is_file())
 options_builder = items.partition('NSArray<NSDictionary *> *axs_hg999_tabBarItemOptions(void) {')[2].partition('\nstatic BOOL axs_hg999_horizontal(')[0]
 layout_writer = items.partition('static void axs_hg999_reconcileTabBarItems(')[2]
-presets = re.findall(r'@\{@"type": @(\d+), @"title": @"([^"]+)", @"preset": @YES\}', options_builder)
+presets = re.findall(r'@\{@"type": @(\d+), @"title": @"([^"]+)"\}', options_builder)
 checks = {
-    '五个已确认的栏目均可预设且与原生 type 一一对应': presets == [
+    '五个已确认的栏目与原生 type 一一对应': presets == [
         ('7', '首页'), ('0', '剧场'), ('5', '商城'), ('2', '福利'), ('4', '我的')],
     '优先登记真实按钮和标题，按 type 插入缺席的预设': (
         'axs_hg999_nativeItemButtons(bar)' in options_builder and
@@ -33,9 +33,10 @@ checks = {
         'return [option[@"type"] isEqualToNumber:type];' in options_builder and
         'if (index == NSNotFound) [options insertObject:preset atIndex:insertionIndex];' in options_builder and
         'else insertionIndex = index;' in options_builder),
-    '预设沿用 type 配置，布局只应用已注册原生按钮': (
-        '红果显示该入口时生效' in child and
-        'option[@"preset"]' in child and
+    '同一栏目只显示名称并沿用 type 配置': (
+        '开关在对应栏目出现时生效' in child and
+        'cell.textLabel.text = [@"隐藏" stringByAppendingString:option[@"title"]];' in child and
+        '预设' not in child and '@"preset"' not in items and
         'setTabBarItemHidden(type, hidden)' in child and
         'requested[i] = item && axs_hg999_isTabBarItemHidden(item.type);' in layout_writer and
         'axs_hg999_nativeItemButtons(bar)' in layout_writer and

@@ -140,6 +140,9 @@ jobs:
       - name: Verify about settings contract
         run: python3 Tests/check_about_settings.py
 
+      - name: Verify welfare pendant visibility
+        run: python3 Tests/check_welfare_pendant.py
+
       - name: Verify release artifact collector
         run: python3 .github/scripts/test_collect_release.py
 

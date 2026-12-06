@@ -79,11 +79,11 @@ NSArray<NSDictionary *> *axs_hg999_tabBarItemOptions(void) {
     axs_hg999_observeTabItemPreferences();
     // 红果 7.4.7.32 确认的底栏类型。缺席时仅用于预先保存隐藏偏好。
     NSArray<NSDictionary *> *presets = @[
-        @{@"type": @7, @"title": @"首页", @"preset": @YES},
-        @{@"type": @0, @"title": @"剧场", @"preset": @YES},
-        @{@"type": @5, @"title": @"商城", @"preset": @YES},
-        @{@"type": @2, @"title": @"福利", @"preset": @YES},
-        @{@"type": @4, @"title": @"我的", @"preset": @YES},
+        @{@"type": @7, @"title": @"首页"},
+        @{@"type": @0, @"title": @"剧场"},
+        @{@"type": @5, @"title": @"商城"},
+        @{@"type": @2, @"title": @"福利"},
+        @{@"type": @4, @"title": @"我的"},
     ];
     SSTabBar *bar = axs_hg999_rootTabBarController().customTabBar;
     if (!axs_hg999_isOwnedTabItemBar(bar)) return presets;

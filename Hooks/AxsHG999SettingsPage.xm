@@ -1,7 +1,8 @@
 #import "AxsHG999Private.h"
 
 static const NSInteger AxsHG999DynamicIslandOptionRow = 5;
-static const NSInteger AxsHG999BooleanOptionCount = AxsHG999DynamicIslandOptionRow + 1;
+static const NSInteger AxsHG999WelfarePendantOptionRow = 6;
+static const NSInteger AxsHG999BooleanOptionCount = AxsHG999WelfarePendantOptionRow + 1;
 static const NSInteger AxsHG999AboutSection = 2;
 static const NSInteger AxsHG999AboutRow = 0;
 static const NSInteger AxsHG999LicenseRow = 1;
@@ -99,6 +100,8 @@ static const NSInteger AxsHG999LicenseRow = 1;
         saved = axs_hg999_setStartupMuteEnabled(sender.isOn);
     } else if (sender.tag == AxsHG999DynamicIslandOptionRow) {
         saved = axs_hg999_setDynamicIslandBlocked(sender.isOn);
+    } else if (sender.tag == AxsHG999WelfarePendantOptionRow) {
+        saved = axs_hg999_setWelfarePendantBlocked(sender.isOn);
     }
     if (!saved) {
         [sender setOn:!sender.isOn animated:YES];
@@ -213,6 +216,9 @@ static const NSInteger AxsHG999LicenseRow = 1;
     } else if (indexPath.row == AxsHG999DynamicIslandOptionRow) {
         cell.textLabel.text = @"屏蔽上灵动岛";
         [toggle setOn:axs_hg999_isDynamicIslandBlocked() animated:NO];
+    } else if (indexPath.row == AxsHG999WelfarePendantOptionRow) {
+        cell.textLabel.text = @"屏蔽福利挂件";
+        [toggle setOn:axs_hg999_isWelfarePendantBlocked() animated:NO];
     } else {
         cell.textLabel.text = @"启动静音";
         [toggle setOn:axs_hg999_isStartupMuteEnabled() animated:NO];

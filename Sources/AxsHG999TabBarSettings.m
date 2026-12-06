@@ -98,8 +98,7 @@
     card.layer.maskedCorners = corners;
     NSDictionary *option = self.axs_hg999_options[indexPath.row];
     NSNumber *type = option[@"type"];
-    NSString *title = [@"隐藏" stringByAppendingString:option[@"title"]];
-    cell.textLabel.text = [option[@"preset"] boolValue] ? [title stringByAppendingString:@"（预设）"] : title;
+    cell.textLabel.text = [@"隐藏" stringByAppendingString:option[@"title"]];
     cell.textLabel.textColor = UIColor.labelColor;
     AxsHG999TabItemSwitch *toggle = [cell.accessoryView isKindOfClass:AxsHG999TabItemSwitch.class]
         ? (AxsHG999TabItemSwitch *)cell.accessoryView : nil;
@@ -124,7 +123,7 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     return section == 0
-        ? @"预设在红果显示该入口时生效。已显示的栏目会随开关隐藏或恢复，其余栏目自动均分。全部隐藏后可在此页重新打开。"
+        ? @"开关在对应栏目出现时生效。隐藏后，其余栏目自动均分。全部隐藏后可在此页恢复。"
         : nil;
 }
 
