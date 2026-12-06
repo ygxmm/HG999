@@ -32,16 +32,37 @@ views = {
     "SSWelfarePendantCircleView",
     "SSWelfarePendantBookCouponView",
     "SSWelfarePendantHiddenArrowView",
+    "SSWelfareKmpHoverBridgeView",
 }
 hooks = re.findall(r'^%hook (\w+)\n(.*?)^%end$', source, re.M | re.S)
 assert len(hooks) == len(views) and {name for name, _ in hooks} == views
 for name, body in hooks:
     assert all_hooks.count(f"%hook {name}\n") == 1, name
     assert f"@interface {name} : UIView" in header, name
-    assert f'class_getSuperclass(objc_lookUpClass("{name}")) == viewClass' in source, name
     assert ('%orig;\n    axs_hg999_welfarePendantMovedToWindow(self);' in body and
             '%orig(axs_hg999_welfarePendantNativeHidden(self, hidden));' in body), name
-    assert re.findall(r'^- \(void\)(\w+)', body, re.M) == ['didMoveToWindow', 'setHidden'], name
+    methods = re.findall(r'^- \(void\)(\w+)', body, re.M)
+    if name == 'SSWelfareKmpHoverBridgeView':
+        assert methods == ['didMoveToWindow', 'setHidden', 'bindPendantView',
+                           'syncBridgeStateWithPendantView'], name
+        assert body.count('%orig;\n    axs_hg999_welfarePendantMovedToWindow(self);') == 3
+    else:
+        assert methods == ['didMoveToWindow', 'setHidden'], name
+        assert f'class_getSuperclass(objc_lookUpClass("{name}")) == viewClass' in source, name
+
+bridge = source.split('static BOOL axs_hg999_bridgeOwnsPendant(', 1)[1].split('\nstatic BOOL', 1)[0]
+for manager in ('SSWelfareShortVideoPendantManager', 'SSWelfareGlobalPendantManager',
+                'SSWelfareListenPendantManager'):
+    assert f'[owner isKindOfClass:objc_lookUpClass("{manager}")]' in bridge
+assert all(check in bridge for check in (
+    'UIView *bound = bridge.pendantView', 'bound.window != bridge.window',
+    '[(id<AxsHG999WelfareBridgeOwner>)owner kmpHoverBridgeView] != bridge',
+    'child != bridge', 'siblings.count != 1 || siblings.firstObject != child',
+))
+assert 'class_getSuperclass(bridgeClass) == viewClass' in source
+assert 'class_getInstanceMethod(bridgeClass, @selector(bindPendantView:))' in source
+assert 'class_getInstanceMethod(bridgeClass, @selector(syncBridgeStateWithPendantView:forceLayout:))' in source
+assert source.count('&& axs_hg999_welfarePendantCanHide(view)') == 2
 
 program = r'''
 #include <assert.h>

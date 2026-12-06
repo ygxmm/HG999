@@ -13,6 +13,34 @@
 
 static char axs_hg999_welfarePendantStateKey;
 static NSHashTable<UIView *> *axs_hg999_mountedWelfarePendants;
+static Class axs_hg999_welfareBridgeClass;
+
+static BOOL axs_hg999_bridgeOwnsPendant(SSWelfareKmpHoverBridgeView *bridge) {
+    UIView *bound = bridge.pendantView;
+    if (![bound isKindOfClass:UIView.class] || bound == bridge || bound.window != bridge.window) return NO;
+
+    id owner = bridge.context;
+    if (!([owner isKindOfClass:objc_lookUpClass("SSWelfareShortVideoPendantManager")] ||
+          [owner isKindOfClass:objc_lookUpClass("SSWelfareGlobalPendantManager")] ||
+          [owner isKindOfClass:objc_lookUpClass("SSWelfareListenPendantManager")])) return NO;
+    if (![owner respondsToSelector:@selector(kmpHoverBridgeView)] ||
+        [(id<AxsHG999WelfareBridgeOwner>)owner kmpHoverBridgeView] != bridge) return NO;
+
+    // 桥也可能只是定位代理。仅当绑定内容独占桥的子视图路径时隐藏桥。
+    for (UIView *child = bound; child != bridge; ) {
+        UIView *parent = child.superview;
+        NSArray<UIView *> *siblings = parent.subviews;
+        if (siblings.count != 1 || siblings.firstObject != child) return NO;
+        child = parent;
+    }
+    return YES;
+}
+
+static BOOL axs_hg999_welfarePendantCanHide(UIView *view) {
+    if (!view.window) return NO;
+    return !axs_hg999_welfareBridgeClass || ![view isKindOfClass:axs_hg999_welfareBridgeClass] ||
+        axs_hg999_bridgeOwnsPendant((SSWelfareKmpHoverBridgeView *)view);
+}
 
 static BOOL axs_hg999_shouldBlockWelfarePendant(void) {
     return [[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled] &&
@@ -36,7 +64,7 @@ static BOOL axs_hg999_welfarePendantNativeHidden(UIView *view, BOOL hidden) {
     if (![NSThread isMainThread]) return hidden;
     AxsHG999WelfarePendantState *state = axs_hg999_welfarePendantState(view, NO);
     if (state && state->applyingHidden) return hidden;
-    BOOL suppress = view.window != nil && axs_hg999_shouldBlockWelfarePendant();
+    BOOL suppress = axs_hg999_shouldBlockWelfarePendant() && axs_hg999_welfarePendantCanHide(view);
     if (!suppress) {
         if (state) axs_hg999_clearWelfarePendantState(view);
         return hidden;
@@ -46,7 +74,7 @@ static BOOL axs_hg999_welfarePendantNativeHidden(UIView *view, BOOL hidden) {
 }
 
 static void axs_hg999_refreshWelfarePendant(UIView *view, BOOL blocked) {
-    BOOL suppress = view.window != nil && blocked;
+    BOOL suppress = blocked && axs_hg999_welfarePendantCanHide(view);
     AxsHG999WelfarePendantState *state = axs_hg999_welfarePendantState(view, suppress);
     if (!state || state->applyingHidden) return;
     BOOL current = view.hidden;
@@ -166,9 +194,38 @@ static void axs_hg999_welfarePendantMovedToWindow(UIView *view) {
 %end
 %end
 
+%group AxsHG999WelfareKmpBridge
+%hook SSWelfareKmpHoverBridgeView
+- (void)didMoveToWindow {
+    %orig;
+    axs_hg999_welfarePendantMovedToWindow(self);
+}
+- (void)setHidden:(BOOL)hidden {
+    %orig(axs_hg999_welfarePendantNativeHidden(self, hidden));
+}
+- (void)bindPendantView:(id)view {
+    %orig;
+    axs_hg999_welfarePendantMovedToWindow(self);
+}
+- (void)syncBridgeStateWithPendantView:(id)view forceLayout:(BOOL)force {
+    %orig;
+    axs_hg999_welfarePendantMovedToWindow(self);
+}
+%end
+%end
+
 %ctor {
     // 这些视图在同版中直接继承 UIView，避免同一 setter 沿挂件子类链被拦两次。
     Class viewClass = UIView.class;
+    Class bridgeClass = objc_lookUpClass("SSWelfareKmpHoverBridgeView");
+    if (bridgeClass && class_getSuperclass(bridgeClass) == viewClass &&
+        class_getInstanceMethod(bridgeClass, @selector(bindPendantView:)) &&
+        class_getInstanceMethod(bridgeClass, @selector(syncBridgeStateWithPendantView:forceLayout:)) &&
+        class_getInstanceMethod(bridgeClass, @selector(context)) &&
+        class_getInstanceMethod(bridgeClass, @selector(pendantView))) {
+        axs_hg999_welfareBridgeClass = bridgeClass;
+        %init(AxsHG999WelfareKmpBridge);
+    }
     if (class_getSuperclass(objc_lookUpClass("SSWelfarePendantCloseView")) == viewClass) {
         %init(AxsHG999WelfareCloseView);
     }

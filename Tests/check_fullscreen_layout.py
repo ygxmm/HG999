@@ -167,7 +167,7 @@ checks = {
     ]) and "FQVShortVideoVPlayerControlView" not in mute and "SSShortVideoOutterSeriesInfoView" not in mute,
     "没有全局视图几何 hook": not re.search(r"%hook\s+(UIView|UICollectionView|UITableView|UIViewController)\b", layout),
     "全部具体 Hook 类和 selector 只有一个注册位置": (
-        len(hooks) == len(scoped_classes) == 43 and sum(registered.values()) == 87
+        len(hooks) == len(scoped_classes) == 44 and sum(registered.values()) == 91
         and registered['SSShortVideoAboveLeftContainerViewManager', '-', 'subscribeCardIsShowing'] == 0
         and registered['SSShortVideoBelowLeftContainerViewManager', '-', 'shouldAddAiUsageView'] == 1
         and registered['SSShortVideoRcmdReasonViewManager', '-', 'shouldDisplayRcmdReasonView'] == 1

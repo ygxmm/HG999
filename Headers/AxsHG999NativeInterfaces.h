@@ -674,3 +674,17 @@ static inline SSTabBarController *axs_hg999_rootTabBarController(void) {
 
 @interface SSWelfarePendantHiddenArrowView : UIView
 @end
+
+// 红果 7.4.7.32，福利管理器与 KMP 界面的绑定接口。
+@protocol SSWelfareKmpHoverBridgeContext;
+@interface SSWelfareKmpHoverBridgeView : UIView
+@property (nonatomic, weak) id<SSWelfareKmpHoverBridgeContext> context;
+@property (nonatomic, weak) UIView *pendantView;
+- (void)bindPendantView:(id)view;
+- (void)syncBridgeStateWithPendantView:(id)view forceLayout:(BOOL)force;
+@end
+
+// 短视频、全局和听书的福利管理器有同名 getter，调用前校验管理器类型。
+@protocol AxsHG999WelfareBridgeOwner <NSObject>
+- (SSWelfareKmpHoverBridgeView *)kmpHoverBridgeView;
+@end
