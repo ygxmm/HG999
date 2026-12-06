@@ -98,7 +98,8 @@
     card.layer.maskedCorners = corners;
     NSDictionary *option = self.axs_hg999_options[indexPath.row];
     NSNumber *type = option[@"type"];
-    cell.textLabel.text = [@"隐藏" stringByAppendingString:option[@"title"]];
+    NSString *title = [@"隐藏" stringByAppendingString:option[@"title"]];
+    cell.textLabel.text = [option[@"preset"] boolValue] ? [title stringByAppendingString:@"（预设）"] : title;
     cell.textLabel.textColor = UIColor.labelColor;
     AxsHG999TabItemSwitch *toggle = [cell.accessoryView isKindOfClass:AxsHG999TabItemSwitch.class]
         ? (AxsHG999TabItemSwitch *)cell.accessoryView : nil;
@@ -122,10 +123,9 @@
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section != 0) return nil;
-    if (self.axs_hg999_options.count == 0)
-        return @"暂未取得原生底栏项目，返回后重新打开此页。";
-    return @"开关打开即隐藏该项，其余项目自动均分居中；关闭即恢复。仅隐藏入口，不切换当前页面、不改变底栏高度，与底栏背景透明独立。全部隐藏后可在此页重新打开。";
+    return section == 0
+        ? @"预设在红果显示该入口时生效。已显示的栏目会随开关隐藏或恢复，其余栏目自动均分。全部隐藏后可在此页重新打开。"
+        : nil;
 }
 
 @end

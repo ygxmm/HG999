@@ -77,17 +77,44 @@ static id<SSTabBarButtonItemProtocol> axs_hg999_modelForTabButton(SSTabBar *bar,
 NSArray<NSDictionary *> *axs_hg999_tabBarItemOptions(void) {
     if (!NSThread.isMainThread) return @[];
     axs_hg999_observeTabItemPreferences();
+    // 红果 7.4.7.32 确认的底栏类型。缺席时仅用于预先保存隐藏偏好。
+    NSArray<NSDictionary *> *presets = @[
+        @{@"type": @7, @"title": @"首页", @"preset": @YES},
+        @{@"type": @0, @"title": @"剧场", @"preset": @YES},
+        @{@"type": @5, @"title": @"商城", @"preset": @YES},
+        @{@"type": @2, @"title": @"福利", @"preset": @YES},
+        @{@"type": @4, @"title": @"我的", @"preset": @YES},
+    ];
     SSTabBar *bar = axs_hg999_rootTabBarController().customTabBar;
-    if (!axs_hg999_isOwnedTabItemBar(bar)) return @[];
+    if (!axs_hg999_isOwnedTabItemBar(bar)) return presets;
+
     NSMutableArray<NSDictionary *> *options = [NSMutableArray array];
-    // 按原生按钮顺序显示配置；标题只作显示，隐藏键一律来自真实的 type。
     for (UIControl *button in axs_hg999_nativeItemButtons(bar)) {
         id<SSTabBarButtonItemProtocol> item = axs_hg999_modelForTabButton(bar, button);
         if (!item) continue;
+        NSNumber *type = @(item.type);
         NSString *title = [item respondsToSelector:@selector(title)] ? item.title : nil;
-        if (![title isKindOfClass:NSString.class] || title.length == 0)
+        if (![title isKindOfClass:NSString.class] || title.length == 0) {
             title = [NSString stringWithFormat:@"底栏项目 %d", item.type];
-        [options addObject:@{@"type": @(item.type), @"title": title}];
+            for (NSDictionary *preset in presets) {
+                if ([preset[@"type"] isEqualToNumber:type]) {
+                    title = preset[@"title"];
+                    break;
+                }
+            }
+        }
+        [options addObject:@{@"type": type, @"title": title}];
+    }
+
+    // 从后向前补齐缺项，插在下一个已知栏目之前，保留原生项目的相对顺序。
+    NSUInteger insertionIndex = options.count;
+    for (NSDictionary *preset in presets.reverseObjectEnumerator) {
+        NSNumber *type = preset[@"type"];
+        NSUInteger index = [options indexOfObjectPassingTest:^BOOL(NSDictionary *option, __unused NSUInteger position, __unused BOOL *stop) {
+            return [option[@"type"] isEqualToNumber:type];
+        }];
+        if (index == NSNotFound) [options insertObject:preset atIndex:insertionIndex];
+        else insertionIndex = index;
     }
     return options;
 }
