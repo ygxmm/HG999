@@ -45,6 +45,31 @@ int main(void) {
     assert(hg999_topBarPlan(duplicate, 2, 2).count == 0);
     assert(hg999_topBarPlan(alternate, 2, 3).hidden == 2);
     assert(hg999_topBarPlan(native, 1, 1).hidden == 0);
+    assert(HG999_TOP_BAR_NOVEL_OPTION < INT32_MIN);
+    // 小说仅覆盖唯一命中的原生模型；未配置时沿用已有按类型保存的偏好。
+    for (int original = 0; original < 2; ++original)
+        for (int matched = 0; matched < 2; ++matched)
+            for (int configured = 0; configured < 2; ++configured)
+                for (int requested = 0; requested < 2; ++requested)
+                    assert(hg999_topBarOptionRequested(original, matched, configured, requested) ==
+                        (matched && configured ? requested : original));
+    // 缺席的已知项可预存，陌生编号不可盲写；已加载项至少保留一个。
+    HG999TopBarPlan absent = hg999_topBarPlan(NULL, 0, 0);
+    assert(hg999_canWriteTopBarOption(absent, SIZE_MAX, true, true));
+    assert(hg999_canWriteTopBarOption(absent, SIZE_MAX, true, false));
+    assert(!hg999_canWriteTopBarOption(absent, SIZE_MAX, false, true));
+    assert(!hg999_canWriteTopBarOption(absent, SIZE_MAX, false, false));
+    for (uint32_t mask = 0; mask < 32; ++mask) {
+        HG999TopBarPlan plan = hg999_topBarPlan(native, 5, mask);
+        for (size_t index = 0; index < plan.count; ++index) {
+            assert(hg999_canWriteTopBarOption(plan, index, false, false));
+            bool mayHide = plan.visible > 1 || hg999_topBarHidden(plan, index);
+            assert(hg999_canWriteTopBarOption(plan, index, true, true) == mayHide);
+            assert(hg999_canWriteTopBarOption(plan, index, false, true) == mayHide);
+        }
+        assert(hg999_canWriteTopBarOption(plan, SIZE_MAX, true, true));
+        assert(!hg999_canWriteTopBarOption(plan, SIZE_MAX, false, true));
+    }
     double x, width;
     HG999TopBarMetrics metrics = metricsFor(native);
     assert(!hg999_topBarSlot(hg999_topBarPlan(native, 5, 3), 5, 273, metrics, &x, &width));

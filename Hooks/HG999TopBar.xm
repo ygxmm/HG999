@@ -4,46 +4,124 @@
 static SSVideoSeriesFeedViewController *hg999_homeForTopBar(void) {
     Class homeClass = objc_lookUpClass("SSVideoSeriesFeedViewController");
     if (!homeClass) return nil;
+    SSVideoSeriesFeedViewController *home = nil;
     for (UIViewController *controller in hg999_rootTabBarController().viewControllers) {
-        if ([controller isKindOfClass:homeClass]) return (SSVideoSeriesFeedViewController *)controller;
+        UIViewController *candidate = [controller isKindOfClass:UINavigationController.class]
+            ? ((UINavigationController *)controller).viewControllers.firstObject : controller;
+        if (![candidate isKindOfClass:homeClass]) continue;
+        if (home) return nil;
+        home = (SSVideoSeriesFeedViewController *)candidate;
     }
-    return nil;
+    return home;
+}
+
+static BOOL hg999_isTopBarModel(id model) {
+    Protocol *protocol = objc_getProtocol("SSBookStoreTabModelProtocol");
+    return protocol && [model conformsToProtocol:protocol] &&
+        [model respondsToSelector:@selector(tabType)] && [model respondsToSelector:@selector(title)];
 }
 
 static BOOL hg999_readTopBarTypes(NSArray *models, int *types) {
-    Class modelClass = objc_lookUpClass("SSBookStoreTabModel");
-    if (!modelClass || models.count == 0 || models.count > HG999_TOP_BAR_LIMIT) return NO;
+    if (!types || ![models isKindOfClass:NSArray.class] ||
+        models.count == 0 || models.count > HG999_TOP_BAR_LIMIT) return NO;
     NSUInteger index = 0;
-    for (SSBookStoreTabModel *model in models) {
-        if (![model isKindOfClass:modelClass]) return NO;
+    for (id<SSBookStoreTabModelProtocol> model in models) {
+        if (!hg999_isTopBarModel(model)) return NO;
         types[index++] = model.tabType;
     }
     return hg999_topBarPlan(types, index, 0).count != 0;
 }
 
+static NSUInteger hg999_novelTopBarIndex(NSArray *models) {
+    NSUInteger found = NSNotFound;
+    for (NSUInteger i = 0; i < models.count; ++i) {
+        id<SSBookStoreTabModelProtocol> model = models[i];
+        if (!hg999_isTopBarModel(model)) continue;
+        NSString *title = model.title;
+        if (![title isKindOfClass:NSString.class] || ![title isEqualToString:@"小说"]) continue;
+        if (found != NSNotFound) return NSNotFound;
+        found = i;
+    }
+    return found;
+}
+
 static NSString *hg999_topBarKey(NSInteger type) {
+    if (type == HG999_TOP_BAR_NOVEL_OPTION) return @"top_bar_novel_hidden";
     return [NSString stringWithFormat:@"top_bar_item_hidden_%ld", (long)type];
 }
 
-static HG999TopBarPlan hg999_requestedTopBarPlan(const int *types, NSUInteger count) {
+static BOOL hg999_topBarPreference(HG999Config *config, NSInteger type) {
+    id value = [config hg999_valueForKey:hg999_topBarKey(type) defaultValue:@NO];
+    return [value isKindOfClass:NSNumber.class] && [value boolValue];
+}
+
+static HG999TopBarPlan hg999_requestedTopBarPlan(const int *types, NSUInteger count, NSArray *models) {
     uint32_t requested = 0;
     HG999Config *config = [HG999Config hg999_shared];
+    NSUInteger novelIndex = hg999_novelTopBarIndex(models);
+    id novelValue = [config hg999_valueForKey:hg999_topBarKey(HG999_TOP_BAR_NOVEL_OPTION) defaultValue:nil];
     for (NSUInteger i = 0; i < count; ++i) {
-        id value = [config hg999_valueForKey:hg999_topBarKey(types[i]) defaultValue:@NO];
-        if ([value isKindOfClass:NSNumber.class] && [value boolValue]) requested |= 1u << i;
+        BOOL hidden = hg999_topBarOptionRequested(hg999_topBarPreference(config, types[i]), i == novelIndex,
+            [novelValue isKindOfClass:NSNumber.class], [novelValue isKindOfClass:NSNumber.class] && [novelValue boolValue]);
+        if (hidden) requested |= 1u << i;
     }
     return hg999_topBarPlan(types, count, requested);
 }
 
+static NSArray<NSDictionary *> *hg999_knownTopBarOptions(void) {
+    // 五项编号已由同版模型和缓存确认；小说为预配置入口，加载后按唯一原生模型绑定。
+    // 这里只补设置项，不创建原生栏目，也不把配置项身份当作原生编号。
+    return @[
+        @{@"type": @55, @"title": @"合集"},
+        @{@"type": @45, @"title": @"关注"},
+        @{@"type": @36, @"title": @"漫剧"},
+        @{@"type": @39, @"title": @"真人剧"},
+        @{@"type": @16, @"title": @"推荐"},
+        @{@"type": @(HG999_TOP_BAR_NOVEL_OPTION), @"title": @"小说"},
+    ];
+}
+
+static NSString *hg999_knownTopBarTitle(NSInteger type) {
+    for (NSDictionary *entry in hg999_knownTopBarOptions()) {
+        if ([entry[@"type"] integerValue] == type) return entry[@"title"];
+    }
+    return nil;
+}
+
 NSArray<NSDictionary *> *hg999_topBarItemOptions(void) {
-    NSArray<SSBookStoreTabModel *> *models = hg999_homeForTopBar().tabModels;
-    int types[HG999_TOP_BAR_LIMIT] = {};
-    if (!hg999_readTopBarTypes(models, types)) return @[];
-    NSMutableArray<NSDictionary *> *options = [NSMutableArray arrayWithCapacity:models.count];
+    NSArray<NSDictionary *> *known = hg999_knownTopBarOptions();
+    if (!NSThread.isMainThread) return known;
+    NSArray<id<SSBookStoreTabModelProtocol>> *models = hg999_homeForTopBar().tabModels;
+    if (![models isKindOfClass:NSArray.class] || models.count > 128) return known;
+    NSUInteger novelIndex = hg999_novelTopBarIndex(models);
+
+    // 设置枚举与布局准入分开：单个坏标题、重复类型或未加载不能使整页变空。
+    NSMutableDictionary<NSNumber *, NSNumber *> *counts = [NSMutableDictionary dictionary];
+    for (id<SSBookStoreTabModelProtocol> model in models) {
+        if (!hg999_isTopBarModel(model)) continue;
+        NSNumber *type = @(model.tabType);
+        counts[type] = @([counts[type] unsignedIntegerValue] + 1);
+    }
+    NSMutableArray<NSDictionary *> *options = [NSMutableArray array];
     for (NSUInteger i = 0; i < models.count; ++i) {
+        if (!hg999_isTopBarModel(models[i])) continue;
+        int type = models[i].tabType;
+        if ([counts[@(type)] unsignedIntegerValue] != 1) continue;
         NSString *title = models[i].title;
-        if (![title isKindOfClass:NSString.class] || !title.length) return @[];
-        [options addObject:@{@"type": @(types[i]), @"title": title}];
+        if (![title isKindOfClass:NSString.class] || !title.length) {
+            title = hg999_knownTopBarTitle(type) ?: [NSString stringWithFormat:@"顶栏项目 %d", type];
+        }
+        NSInteger option = i == novelIndex ? HG999_TOP_BAR_NOVEL_OPTION : type;
+        [options addObject:@{@"type": @(option), @"title": title}];
+    }
+    // 原生顺序和标题优先；反向补齐缺席的已知项目，不重排实时栏目。
+    NSUInteger insertionIndex = options.count;
+    for (NSDictionary *entry in known.reverseObjectEnumerator) {
+        NSUInteger index = [options indexOfObjectPassingTest:^BOOL(NSDictionary *option, __unused NSUInteger position, __unused BOOL *stop) {
+            return [option[@"type"] isEqual:entry[@"type"]];
+        }];
+        if (index == NSNotFound) [options insertObject:entry atIndex:insertionIndex];
+        else insertionIndex = index;
     }
     return [options copy];
 }
@@ -53,20 +131,29 @@ static HG999TopBarPlan hg999_topBarOptionPlan(NSInteger type, NSUInteger *index)
     int types[HG999_TOP_BAR_LIMIT] = {};
     *index = NSNotFound;
     if (!hg999_readTopBarTypes(models, types)) return {};
-    for (NSUInteger i = 0; i < models.count; ++i) if (type == types[i]) { *index = i; break; }
-    return hg999_requestedTopBarPlan(types, models.count);
+    if (type == HG999_TOP_BAR_NOVEL_OPTION) *index = hg999_novelTopBarIndex(models);
+    else for (NSUInteger i = 0; i < models.count; ++i) if (type == types[i]) { *index = i; break; }
+    return hg999_requestedTopBarPlan(types, models.count, models);
 }
 
 BOOL hg999_isTopBarItemHidden(NSInteger type) {
     NSUInteger index;
     HG999TopBarPlan plan = hg999_topBarOptionPlan(type, &index);
-    return hg999_topBarHidden(plan, index);
+    // 已加载项回显实际生效值，保留最后一项；缺席项回显已保存的独立偏好。
+    if (index < plan.count) return hg999_topBarHidden(plan, index);
+    return hg999_topBarPreference([HG999Config hg999_shared], type);
+}
+
+static BOOL hg999_canSetTopBarItem(NSInteger type, BOOL hidden) {
+    if (!NSThread.isMainThread) return NO;
+    NSUInteger index;
+    HG999TopBarPlan plan = hg999_topBarOptionPlan(type, &index);
+    BOOL known = hg999_knownTopBarTitle(type) != nil;
+    return hg999_canWriteTopBarOption(plan, index, known, hidden);
 }
 
 BOOL hg999_canChangeTopBarItem(NSInteger type) {
-    NSUInteger index;
-    HG999TopBarPlan plan = hg999_topBarOptionPlan(type, &index);
-    return index < plan.count && (plan.visible > 1 || hg999_topBarHidden(plan, index));
+    return hg999_canSetTopBarItem(type, !hg999_isTopBarItemHidden(type));
 }
 
 static void hg999_requestTopBarLayout(void) {
@@ -77,9 +164,7 @@ static void hg999_requestTopBarLayout(void) {
 }
 
 BOOL hg999_setTopBarItemHidden(NSInteger type, BOOL hidden) {
-    NSUInteger index;
-    HG999TopBarPlan plan = hg999_topBarOptionPlan(type, &index);
-    if (index >= plan.count || (hidden && plan.visible == 1 && !hg999_topBarHidden(plan, index))) return NO;
+    if (!hg999_canSetTopBarItem(type, hidden)) return NO;
     if (!hg999_writePreference(hg999_topBarKey(type), @(hidden), NULL)) return NO;
     [[HG999Config hg999_shared] hg999_reload];
     hg999_requestTopBarLayout();
@@ -222,7 +307,7 @@ static HG999TopBarPlan hg999_homeTopBarPlan(SSHGBookStoreCategoryTitleView *titl
     NSArray *items = title.items;
     if (!hg999_readTopBarTypes(models, types) || ![items isEqualToArray:models] ||
         collection.numberOfSections != 1 || [collection numberOfItemsInSection:0] != (NSInteger)models.count) return {};
-    HG999TopBarPlan plan = hg999_requestedTopBarPlan(types, models.count);
+    HG999TopBarPlan plan = hg999_requestedTopBarPlan(types, models.count, models);
     if (!plan.hidden) return {};
     metrics->leading = [title getContentEdgeInsetLeft];
     metrics->trailing = [title getContentEdgeInsetRight];

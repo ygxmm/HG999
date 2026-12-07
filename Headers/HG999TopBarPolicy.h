@@ -15,6 +15,13 @@ static inline double hg999_topBarOffset(double proposed, double contentWidth, do
 }
 
 #define HG999_TOP_BAR_LIMIT 16
+// 配置项身份，位于原生 int 类型之外，不代表或写入任何原生栏目编号。
+#define HG999_TOP_BAR_NOVEL_OPTION INT64_MIN
+
+static inline bool hg999_topBarOptionRequested(bool nativeHidden, bool novelMatch,
+                                                bool novelConfigured, bool novelHidden) {
+    return novelMatch && novelConfigured ? novelHidden : nativeHidden;
+}
 
 typedef struct {
     uint32_t hidden;
@@ -38,6 +45,13 @@ static inline HG999TopBarPlan hg999_topBarPlan(const int *types, size_t count,
 
 static inline bool hg999_topBarHidden(HG999TopBarPlan plan, size_t index) {
     return index < plan.count && (plan.hidden & (1u << index));
+}
+
+static inline bool hg999_canWriteTopBarOption(HG999TopBarPlan plan, size_t index,
+                                               bool known, bool hidden) {
+    // 未下发的已知项只保存偏好，不影响当前页面；未知身份不接受盲写。
+    if (index >= plan.count) return known;
+    return !hidden || plan.visible > 1 || hg999_topBarHidden(plan, index);
 }
 
 typedef struct {

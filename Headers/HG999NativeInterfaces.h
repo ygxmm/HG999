@@ -227,7 +227,13 @@ static inline SSTabBarController *hg999_rootTabBarController(void) {
 - (UIViewController *)currentSelectedListViewController;
 @end
 
-@interface SSBookStoreTabModel : NSObject
+// 两种同版原生栏目模型均实现该协议，不能以某个具体模型类限制跨设备栏目。
+@protocol SSBookStoreTabModelProtocol <NSObject>
+@property (nonatomic, readonly) int tabType;
+@property (nonatomic, readonly, copy) NSString *title;
+@end
+
+@interface SSBookStoreTabModel : NSObject <SSBookStoreTabModelProtocol>
 @property (nonatomic, readonly) int tabType;
 @property (nonatomic, readonly, copy) NSString *title;
 @end
@@ -274,7 +280,7 @@ static inline SSTabBarController *hg999_rootTabBarController(void) {
 @property (nonatomic, strong) FQRJXCategoryListContainerView *containerView;
 @property (nonatomic, readonly) SSVideoSeriesFeedHeaderView *headerView;
 @property (nonatomic, readonly) SSHGBookStoreCategoryTitleView *simpleTabView;
-@property (nonatomic, readonly, copy) NSArray<SSBookStoreTabModel *> *tabModels;
+@property (nonatomic, readonly, copy) NSArray<id<SSBookStoreTabModelProtocol>> *tabModels;
 @end
 
 @protocol FQVShortVideoListViewControllerProtocol;

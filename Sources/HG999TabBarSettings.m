@@ -138,6 +138,10 @@
 - (BOOL)hg999_writeBarItem:(NSInteger)type hidden:(BOOL)hidden {
     return hg999_setTopBarItemHidden(type, hidden);
 }
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section { return nil; }
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return section == 0
+        ? @"未出现的栏目可提前设置，原生加载后生效。隐藏后其余栏目整组居中；当前至少保留一个栏目。"
+        : nil;
+}
 
 @end
