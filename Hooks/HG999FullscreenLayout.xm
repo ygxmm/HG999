@@ -1061,25 +1061,6 @@ static BOOL hg999_isActiveEpisodeCell(UIView *cellView) {
         hg999_videoModelIsPortrait(model);
 }
 
-// 首次播放器布局可能晚于 cell 布局；仅沿挂载祖先确认实际分集 owner。
-static UIView *hg999_mountedEpisodeCellForPlayer(UIView *playerView) {
-    UIWindow *window = playerView.window;
-    Class cellClass = objc_getClass("FQVShortVideoPlayerCellView");
-    if (!window || !cellClass) {
-        return nil;
-    }
-    UIView *mediaContainer = playerView.superview;
-    for (UIView *ancestor = mediaContainer.superview; ancestor && ancestor != window;
-         ancestor = ancestor.superview) {
-        if ([ancestor isKindOfClass:cellClass]) {
-            return hg999_cellPlayer(ancestor) == playerView &&
-                hg999_cellMediaContainer(ancestor) == mediaContainer &&
-                hg999_isActiveEpisodeCell(ancestor) ? ancestor : nil;
-        }
-    }
-    return nil;
-}
-
 // 分集原生外层已铺到页底；只填补视频面末端的留空，不改变原点或宽度。
 static CGRect hg999_episodeSurfaceRect(CGRect native, CGRect viewport) {
     if (!(viewport.size.width > 0.0 && viewport.size.height > viewport.size.width &&
@@ -1239,6 +1220,75 @@ static UIViewController *hg999_fullscreenHomeListForCell(UIView *cellView) {
     return listController;
 }
 
+// currentModel 尚未发布时，仅允许静止列表的唯一中心卡片；已有当前模型必须匹配。
+static BOOL hg999_homeFirstFrameModelAllowed(BOOL hasCurrent, BOOL matchesCurrent,
+                                            BOOL scrollIdle, BOOL uniquelyVisible) {
+    return scrollIdle && uniquelyVisible && (!hasCurrent || matchesCurrent);
+}
+
+static BOOL hg999_isMountedHomeFirstFrameCell(UIView *cellView) {
+    if (![NSThread isMainThread] || !cellView.window || cellView.hidden ||
+        cellView.alpha <= 0.01 ||
+        objc_getAssociatedObject(cellView, &hg999_recyclingPlayerCellKey)) return NO;
+    UIViewController *list = hg999_fullscreenHomeListForCell(cellView);
+    FQVShortVideoListPlayer *listPlayer = hg999_listPlayerForController(list);
+    UICollectionView *collection = hg999_videoCollectionForList(list);
+    FQVShortVideoPlayerCellView *cell = (FQVShortVideoPlayerCellView *)cellView;
+    FQVShortVideoDataModel *model = cell.model;
+    Class modelClass = objc_lookUpClass("FQVShortVideoDataModel");
+    if (!modelClass || ![model isKindOfClass:modelClass] || model.isEpisodeModel ||
+        model.cellView != cell || cell.listVCContext != listPlayer ||
+        !listPlayer || listPlayer.isFullScreen || !collection ||
+        collection.hidden || collection.alpha <= 0.01 ||
+        list.viewIfLoaded.window != cellView.window || collection.window != cellView.window ||
+        ![cellView isDescendantOfView:collection] ||
+        !hg999_videoPlayerCellIsPortrait(cellView)) return NO;
+
+    Class outerClass = objc_lookUpClass("FQVShortVideoCell");
+    FQVShortVideoCell *outer = nil;
+    for (UIView *ancestor = cellView.superview; ancestor && ancestor != collection;
+         ancestor = ancestor.superview) {
+        if ([ancestor isKindOfClass:outerClass]) {
+            outer = (FQVShortVideoCell *)ancestor;
+            break;
+        }
+    }
+    if (!outer || outer.superview != collection || outer.model != model ||
+        outer.hidden || outer.alpha <= 0.01) return NO;
+    CGPoint center = CGPointMake(CGRectGetMidX(collection.bounds), CGRectGetMidY(collection.bounds));
+    if (!CGRectContainsPoint(outer.frame, center)) return NO;
+    NSUInteger centeredCount = 0;
+    BOOL containsOwner = NO;
+    for (UICollectionViewCell *visible in collection.visibleCells) {
+        if (!visible.hidden && visible.alpha > 0.01 && CGRectContainsPoint(visible.frame, center)) {
+            centeredCount++;
+            if (visible == outer) containsOwner = YES;
+        }
+    }
+    FQVShortVideoDataModel *current = listPlayer.currentVideoDataModel;
+    BOOL scrollIdle = !collection.isDragging && !collection.isDecelerating && !collection.isTracking;
+    return hg999_homeFirstFrameModelAllowed(current != nil, current == model, scrollIdle,
+                                            containsOwner && centeredCount == 1);
+}
+
+// 播放器先布局时沿真实挂载树补齐 owner；分集沿用原条件，首页使用严格首卡身份。
+static UIView *hg999_mountedRenderCellForPlayer(UIView *playerView) {
+    UIWindow *window = playerView.window;
+    Class cellClass = objc_getClass("FQVShortVideoPlayerCellView");
+    if (!window || !cellClass) return nil;
+    UIView *mediaContainer = playerView.superview;
+    for (UIView *ancestor = mediaContainer.superview; ancestor && ancestor != window;
+         ancestor = ancestor.superview) {
+        if ([ancestor isKindOfClass:cellClass]) {
+            return hg999_cellPlayer(ancestor) == playerView &&
+                hg999_cellMediaContainer(ancestor) == mediaContainer &&
+                (hg999_isActiveEpisodeCell(ancestor) ||
+                 hg999_isMountedHomeFirstFrameCell(ancestor)) ? ancestor : nil;
+        }
+    }
+    return nil;
+}
+
 static void hg999_reconcileHomeBottomGradient(HG999PlayerRenderBinding *binding) {
     if (!binding || binding.recycling || binding.geometry.surfaceOnly) return;
     UIView *cellView = binding.owner;
@@ -1380,6 +1430,26 @@ static void hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRestore
     }
 }
 
+// 首帧可显示前后只补齐同一当前卡片的画面；沿用已有快照和恢复，不触碰播放状态。
+static void hg999_prepareHomeFirstFrame(FQVShortVideoPlayerCellView *cell,
+                                        FQVShortVideoDataModel *model,
+                                        FQVPlayer *player, TTVideoEngine *engine) {
+    if (![NSThread isMainThread] || !cell || !model || !player || !engine ||
+        cell.model != model || model.cellView != cell ||
+        hg999_cellPlayer(cell) != player || player.videoEngine != engine ||
+        hg999_mountedRenderCellForPlayer(player) != cell ||
+        !hg999_isMountedHomeFirstFrameCell(cell)) return;
+    [UIView performWithoutAnimation:^{
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        @try {
+            hg999_coordinateCellPlayerRender(cell, NO, YES);
+        } @finally {
+            [CATransaction commit];
+        }
+    }];
+}
+
 // 原生 FQVPlayer 最后一次 frame 写入完成后，让同一 cell renderer 重新协调。
 %hook FQVPlayer
 
@@ -1395,11 +1465,26 @@ static void hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRestore
     UIView *owner = hg999_playerRenderBindingMatches(binding) ? binding.owner : nil;
     if (!owner) {
         // 换绑时不能用旧 owner 驱动其已经换掉的播放器。
-        owner = hg999_mountedEpisodeCellForPlayer(playerView);
+        owner = hg999_mountedRenderCellForPlayer(playerView);
     }
     if (owner) {
         hg999_coordinateCellPlayerRender(owner, NO, YES);
     }
+}
+
+- (void)videoEngineReadyToDisPlay:(TTVideoEngine *)engine {
+    FQVShortVideoPlayerCellView *cell = nil;
+    FQVShortVideoDataModel *model = nil;
+    if ([NSThread isMainThread] && engine && self.videoEngine == engine) {
+        cell = (FQVShortVideoPlayerCellView *)hg999_mountedRenderCellForPlayer((UIView *)self);
+        if (cell && hg999_isMountedHomeFirstFrameCell(cell)) {
+            model = cell.model;
+            hg999_prepareHomeFirstFrame(cell, model, self, engine);
+        }
+    }
+    %orig;
+    // 原生回调可能换绑作品或引擎；旧回调不能按保存的指针改写新卡片。
+    hg999_prepareHomeFirstFrame(cell, model, self, engine);
 }
 
 %end
@@ -1713,6 +1798,10 @@ static FQVShortVideoPlayerCellView *hg999_mountedCellForPlayerControl(UIView *co
 
 - (void)didMoveToWindow {
     %orig;
+    if ([NSThread isMainThread] && hg999_isMountedHomeFirstFrameCell((UIView *)self)) {
+        FQVPlayer *player = hg999_cellPlayer((UIView *)self);
+        hg999_prepareHomeFirstFrame(self, self.model, player, player.videoEngine);
+    }
     hg999_reconcilePlayerCellPresentation((UIView *)self, NO);
 }
 

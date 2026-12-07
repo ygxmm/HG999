@@ -388,6 +388,8 @@ static inline SSTabBarController *hg999_rootTabBarController(void) {
 
 @interface FQVPlayer (HG999VideoEngine)
 - (TTVideoEngine *)videoEngine;
+// 7.4.7.32 运行时确认的原生可显示回调，类型编码 v24@0:8@16。
+- (void)videoEngineReadyToDisPlay:(TTVideoEngine *)engine;
 @end
 
 @interface FQVShortVideoCell : UICollectionViewCell

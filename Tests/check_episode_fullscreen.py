@@ -27,7 +27,7 @@ player_hook = layout.partition("%hook FQVPlayer\n")[2].partition("%end")[0]
 appear = function("- (void)viewDidAppear:", list_hook)
 owner = function("static BOOL hg999_isActiveEpisodeCell(")
 list_player = function("static FQVShortVideoListPlayer *hg999_listPlayerForController(")
-mounted_owner = function("static UIView *hg999_mountedEpisodeCellForPlayer(")
+mounted_owner = function("static UIView *hg999_mountedRenderCellForPlayer(")
 player_layout = function("- (void)layoutSubviews", player_hook)
 present_cell = function("static void hg999_reconcilePlayerCellPresentation(")
 apply = function("static void hg999_applyEpisodeRenderGeometry(")
@@ -67,8 +67,8 @@ checks = {
             "hg999_reconcilePlayerCellLayout"))
         and "hg999_isVideoFullscreenEnabled()" in owner,
     "播放器先布局或旧绑定失效时，只认实际挂载的当前分集 cell":
-        "%orig;" in player_layout and "hg999_mountedEpisodeCellForPlayer(" in player_layout
-        and player_layout.index("%orig;") < player_layout.index("hg999_mountedEpisodeCellForPlayer(")
+        "%orig;" in player_layout and "hg999_mountedRenderCellForPlayer(" in player_layout
+        and player_layout.index("%orig;") < player_layout.index("hg999_mountedRenderCellForPlayer(")
         and "hg999_coordinateCellPlayerRender(owner, NO, YES)" in player_layout
         and all(token in mounted_owner for token in ("playerView.window", "playerView.superview",
             "ancestor = ancestor.superview", "hg999_cellPlayer(ancestor) == playerView",
