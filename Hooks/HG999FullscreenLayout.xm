@@ -19,6 +19,7 @@ static void hg999_refreshShortVideoAdSectionsIfNeeded(UIViewController *listCont
 static UIViewController *hg999_visibleShortVideoListForAdRefresh(
     SSTabBarController *root);
 static void hg999_refreshVisiblePlayerRenderCells(UIViewController *listController);
+static void hg999_refreshDetachedHomeBindings(UIViewController *leavingList);
 
 // 压入分集播放页后，根标签仍指向首页；外层导航栈才决定当前页面归属。
 static UIViewController *hg999_rootNavigationHost(SSTabBarController *root) {
@@ -492,6 +493,7 @@ static void hg999_updateVideoListViewport(UIViewController *listController) {
     hg999_refreshHomeElementVisibility();
     // 导航栈已离开此列表后，收回其可见 cell 的插件几何；旧 owner 不再保留快照。
     hg999_refreshVisiblePlayerRenderCells((UIViewController *)self);
+    hg999_refreshDetachedHomeBindings((UIViewController *)self);
 }
 
 - (void)viewDidLayoutSubviews {
@@ -514,14 +516,17 @@ typedef enum HG999PlayerRenderAction {
     HG999PlayerRenderActionIgnore = 0,
     HG999PlayerRenderActionRestore = 1,
     HG999PlayerRenderActionApply = 2,
+    HG999PlayerRenderActionPreserve = 3,
 } HG999PlayerRenderAction;
 
 static HG999PlayerRenderAction hg999_playerRenderAction(BOOL active, BOOL bound,
-                                                               BOOL applying, BOOL recycling) {
+                            BOOL applying, BOOL recycling, BOOL transientHomeDetach) {
     if (applying || recycling) {
         return HG999PlayerRenderActionIgnore;
     }
-    return active && bound ? HG999PlayerRenderActionApply : HG999PlayerRenderActionRestore;
+    if (active && bound) return HG999PlayerRenderActionApply;
+    if (bound && transientHomeDetach) return HG999PlayerRenderActionPreserve;
+    return HG999PlayerRenderActionRestore;
 }
 
 @interface HG999EpisodeCorner : NSObject
@@ -559,6 +564,12 @@ static HG999PlayerRenderAction hg999_playerRenderAction(BOOL active, BOOL bound,
 
 @interface HG999PlayerRenderBinding : NSObject
 @property (nonatomic, weak) UIView *owner;
+@property (nonatomic, weak) FQVShortVideoDataModel *model;
+@property (nonatomic, weak) UIViewController *homeList;
+@property (nonatomic, weak) FQVShortVideoListPlayer *homeContext;
+@property (nonatomic, weak) UICollectionView *homeCollection;
+@property (nonatomic, weak) UIWindow *homeWindow;
+@property (nonatomic, assign) BOOL homeBinding;
 @property (nonatomic, weak) UIView *player;
 @property (nonatomic, weak) UIView *mediaContainer;
 @property (nonatomic, weak) UIView *mediaSuperview;
@@ -571,8 +582,11 @@ static HG999PlayerRenderAction hg999_playerRenderAction(BOOL active, BOOL bound,
 @implementation HG999PlayerRenderBinding
 @end
 
-// 只在原生 setModel: 返回到首次挂窗之间临时借用归属，不跨队列保留任务。
-@interface HG999HomeInitialLayout : NSObject
+// 只弱登记已保留的离窗绑定，关态或真退出不依赖其是否仍在可见数组里。
+static NSHashTable<HG999PlayerRenderBinding *> *hg999_detachedHomeBindings;
+
+// 仅在真实 bindPlayer: 同步事务中借用离窗归属，不跨队列保留任务。
+@interface HG999HomeBindingScope : NSObject
 @property (nonatomic, weak) FQVShortVideoPlayerCellView *cell;
 @property (nonatomic, weak) FQVShortVideoDataModel *model;
 @property (nonatomic, weak) UIViewController *list;
@@ -580,11 +594,11 @@ static HG999PlayerRenderAction hg999_playerRenderAction(BOOL active, BOOL bound,
 @property (nonatomic, weak) UIView *media;
 @end
 
-@implementation HG999HomeInitialLayout
+@implementation HG999HomeBindingScope
 @end
 
 // 仅主线程同步作用域可访问；嵌套调用在 finally 中归还上一个作用域。
-static HG999HomeInitialLayout *hg999_activeHomeInitialLayout;
+static HG999HomeBindingScope *hg999_activeHomeBindingScope;
 
 static CGRect hg999_originalPlayerRect(CGRect native,
                                            CGRect applied,
@@ -689,13 +703,17 @@ static BOOL hg999_playerRenderBindingMatches(HG999PlayerRenderBinding *binding) 
     return hg999_playerBelongsToCell(owner, mediaContainer, playerView) &&
         mediaContainer.superview == binding.mediaSuperview &&
         hg999_cellPlayer(owner) == playerView &&
-        hg999_cellMediaContainer(owner) == mediaContainer;
+        hg999_cellMediaContainer(owner) == mediaContainer &&
+        (!binding.homeBinding ||
+            (((FQVShortVideoPlayerCellView *)owner).model == binding.model &&
+             binding.model.cellView == owner));
 }
 
 static HG999PlayerRenderBinding *hg999_bindPlayerRender(
     UIView *cellView, UIView *mediaContainer, UIView *playerView) {
     HG999PlayerRenderBinding *binding = [HG999PlayerRenderBinding new];
     binding.owner = cellView;
+    binding.model = ((FQVShortVideoPlayerCellView *)cellView).model;
     binding.player = playerView;
     binding.mediaContainer = mediaContainer;
     binding.mediaSuperview = mediaContainer.superview;
@@ -725,6 +743,7 @@ static void hg999_clearBindingBottomGradient(HG999PlayerRenderBinding *binding) 
 }
 
 static void hg999_clearPlayerRenderBinding(HG999PlayerRenderBinding *binding) {
+    if (binding) [hg999_detachedHomeBindings removeObject:binding];
     // 旧 cell 换绑或回收时也只拆自己的遮罩，不依赖旧几何快照。
     hg999_clearBindingBottomGradient(binding);
     UIView *owner = binding.owner;
@@ -1229,70 +1248,87 @@ static void hg999_applyEpisodeRenderGeometry(HG999PlayerRenderBinding *binding) 
     }];
 }
 
-// 首次离窗准备不沿未挂载的视图树猜 owner，只认实际选中首页的首项模型。
-static BOOL hg999_initialHomeCellAllowed(BOOL detached, BOOL hasCurrent, BOOL matchesCurrent,
-                                        BOOL scrollIdle, BOOL firstSection, BOOL noVisibleCells) {
-    return detached && scrollIdle && firstSection && noVisibleCells &&
-        (!hasCurrent || matchesCurrent);
+// 可见数组可以已包含正在绑定的首卡外层；“没有其它卡”不是“数组为空”。
+static BOOL hg999_homeVisibleOwnerAllowed(NSUInteger count, BOOL sameModel,
+                                         BOOL sameCollection, BOOL samePath, BOOL coversCenter) {
+    return count == 0 || (count == 1 && sameModel && sameCollection && samePath && coversCenter);
 }
 
-static UIViewController *hg999_homeInitialSetupList(FQVShortVideoPlayerCellView *cell,
-                                                    FQVShortVideoDataModel *model,
-                                                    BOOL modelInstalled) {
+static BOOL hg999_homeOuterVisibilityMatches(UICollectionView *collection,
+                                              FQVShortVideoDataModel *model) {
+    NSArray<UICollectionViewCell *> *visible = collection.visibleCells;
+    if (visible.count != 1) {
+        return hg999_homeVisibleOwnerAllowed(visible.count, NO, NO, NO, NO);
+    }
+    UICollectionViewCell *candidate = visible.firstObject;
+    if (![candidate isKindOfClass:objc_lookUpClass("FQVShortVideoCell")]) return NO;
+    FQVShortVideoCell *outer = (FQVShortVideoCell *)candidate;
+    NSIndexPath *path = [collection indexPathForCell:outer];
+    IGListAdapter *adapter = (IGListAdapter *)collection.dataSource;
+    CGPoint center = CGPointMake(CGRectGetMidX(collection.bounds), CGRectGetMidY(collection.bounds));
+    return hg999_homeVisibleOwnerAllowed(visible.count, outer.model == model,
+        outer.superview == collection && outer.window == collection.window &&
+            !outer.hidden && outer.alpha > 0.01,
+        path && path.section == [adapter sectionForObject:model] && path.item == 0,
+        CGRectContainsPoint(outer.frame, center));
+}
+
+// 新绑定要求稳定可见归属；保留既有绑定时，不把 UIKit 更新中的临时可见列表当退出。
+static UIViewController *hg999_homeBindingListForCell(FQVShortVideoPlayerCellView *cell,
+                                                      FQVShortVideoDataModel *model,
+                                                      BOOL newBinding) {
     if (![NSThread isMainThread] || ![[HG999Config hg999_shared] hg999_isEnabled] ||
-        !hg999_isVideoFullscreenEnabled() || !cell || cell.window || cell.superview ||
-        cell.hidden || cell.alpha <= 0.01 ||
+        !hg999_isVideoFullscreenEnabled() || !cell ||
         objc_getAssociatedObject(cell, &hg999_recyclingPlayerCellKey) ||
         ![model isKindOfClass:objc_lookUpClass("FQVShortVideoDataModel")] ||
-        model.isEpisodeModel || !hg999_videoModelIsPortrait(model) ||
+        cell.model != model || model.cellView != cell || model.isEpisodeModel ||
+        !hg999_videoModelIsPortrait(model) || cell.hidden || cell.alpha <= 0.01 ||
         !CGAffineTransformIsIdentity(cell.transform) || cell.layer.mask) return nil;
-    if (modelInstalled) {
-        if (cell.model != model || model.cellView != cell) return nil;
-    } else if (cell.model != nil || (model.cellView && model.cellView != cell)) {
-        return nil;
-    }
-
     SSTabBarController *root = hg999_rootTabBarController();
     UIViewController *feed = hg999_homePortraitFeedController();
     if (!root || !feed || hg999_rootNavigationHost(root) != root ||
         hg999_selectedTabTopController(root) != feed ||
         root.presentedViewController || feed.presentedViewController) return nil;
     UIViewController *list = hg999_findActiveHomeFeedListController(feed);
-    FQVShortVideoListPlayer *listPlayer = hg999_listPlayerForController(list);
+    FQVShortVideoListPlayer *context = hg999_listPlayerForController(list);
     UICollectionView *collection = hg999_videoCollectionForList(list);
     UIWindow *window = list.viewIfLoaded.window;
-    if (!window || feed.viewIfLoaded.window != window || !listPlayer ||
-        cell.listVCContext != (id)listPlayer || listPlayer.isFullScreen || !collection ||
+    if (!window || feed.viewIfLoaded.window != window || !context ||
+        cell.listVCContext != (id)context || context.isFullScreen || !collection ||
         collection.window != window || collection.hidden || collection.alpha <= 0.01 ||
-        list.presentedViewController ||
+        (cell.window && cell.window != window) || list.presentedViewController ||
         !hg999_videoSizeIsPortrait(cell.bounds.size.width, cell.bounds.size.height) ||
         !CGRectEqualToRect(cell.bounds, hg999_fullscreenRenderRect(collection.bounds)) ||
-        !CGSizeEqualToSize(collection.bounds.size, list.viewIfLoaded.bounds.size) ||
-        fabs(collection.contentOffset.x) > 0.5 || fabs(collection.contentOffset.y) > 0.5) return nil;
+        !CGSizeEqualToSize(collection.bounds.size, list.viewIfLoaded.bounds.size)) return nil;
     IGListAdapter *adapter = (IGListAdapter *)collection.dataSource;
     if (![adapter isKindOfClass:objc_lookUpClass("IGListAdapter")] ||
         adapter.collectionView != collection || adapter.viewController != list ||
-        ![adapter respondsToSelector:@selector(isInUpdateBlock)] || adapter.isInUpdateBlock ||
-        ![adapter respondsToSelector:@selector(objectAtSection:)] ||
         ![adapter respondsToSelector:@selector(sectionForObject:)] ||
-        [collection numberOfSections] < 1 || [collection numberOfItemsInSection:0] != 1 ||
-        [adapter objectAtSection:0] != model || [adapter sectionForObject:model] != 0) return nil;
-    FQVShortVideoDataModel *current = listPlayer.currentVideoDataModel;
-    BOOL idle = !collection.isDragging && !collection.isDecelerating && !collection.isTracking;
-    return hg999_initialHomeCellAllowed(!cell.window && !cell.superview, current != nil,
-        current == model, idle, YES, collection.visibleCells.count == 0) ? list : nil;
+        ![adapter respondsToSelector:@selector(objectAtSection:)]) return nil;
+    long long section = [adapter sectionForObject:model];
+    if (section < 0 || section >= [collection numberOfSections] ||
+        [adapter objectAtSection:section] != model ||
+        [collection numberOfItemsInSection:section] != 1) return nil;
+    FQVShortVideoDataModel *current = context.currentVideoDataModel;
+    if (current && current != model) return nil;
+    if (!current && (section != 0 || fabs(collection.contentOffset.x) > 0.5 ||
+                    fabs(collection.contentOffset.y) > 0.5)) return nil;
+    if (newBinding && (![adapter respondsToSelector:@selector(isInUpdateBlock)] ||
+        adapter.isInUpdateBlock || collection.isDragging || collection.isDecelerating ||
+        collection.isTracking || !hg999_homeOuterVisibilityMatches(collection, model))) return nil;
+    return list;
 }
 
-static UIViewController *hg999_initializingHomeListForCell(UIView *cellView) {
+static UIViewController *hg999_scopedHomeListForCell(UIView *cellView) {
     if (![NSThread isMainThread]) return nil;
-    HG999HomeInitialLayout *scope = hg999_activeHomeInitialLayout;
+    HG999HomeBindingScope *scope = hg999_activeHomeBindingScope;
     if (!scope || scope.cell != cellView) return nil;
     FQVShortVideoPlayerCellView *cell = scope.cell;
     if (!scope.model || !scope.player || !scope.media || !scope.list ||
         cell.model != scope.model || cell.vPlayer != scope.player ||
         cell.playerSuperView != scope.media ||
         !hg999_playerBelongsToCell(cell, scope.media, scope.player) ||
-        hg999_homeInitialSetupList(cell, scope.model, YES) != scope.list) return nil;
+        hg999_homeBindingListForCell(cell, scope.model, YES) != scope.list) return nil;
     return scope.list;
 }
 
@@ -1306,7 +1342,24 @@ static UIViewController *hg999_fullscreenHomeListForCell(UIView *cellView) {
     if (listController.isViewLoaded && [cellView isDescendantOfView:listController.view]) {
         return listController;
     }
-    return hg999_initializingHomeListForCell(cellView);
+    return hg999_scopedHomeListForCell(cellView);
+}
+
+static BOOL hg999_preserveDetachedHomeBinding(HG999PlayerRenderBinding *binding) {
+    FQVShortVideoPlayerCellView *owner = (FQVShortVideoPlayerCellView *)binding.owner;
+    UICollectionView *collection = binding.homeCollection;
+    return owner && !owner.window &&
+        (!owner.superview || [owner isDescendantOfView:collection]) &&
+        binding.geometry && !binding.geometry.surfaceOnly &&
+        binding.homeList && binding.homeContext && collection && binding.homeWindow &&
+        binding.model && hg999_playerRenderBindingMatches(binding) &&
+        hg999_playerRenderSurfaceMatches(binding.geometry,
+            hg999_playerContainer(binding.player), hg999_playerSurface(binding.player)) &&
+        hg999_homeBindingListForCell(owner, binding.model, NO) == binding.homeList &&
+        owner.listVCContext == (id)binding.homeContext &&
+        binding.homeContext.collectionView == collection &&
+        binding.homeContext.viewController == binding.homeList &&
+        collection.window == binding.homeWindow;
 }
 
 // currentModel 尚未发布时，仅允许静止列表的唯一中心卡片；已有当前模型必须匹配。
@@ -1428,10 +1481,10 @@ static void hg999_reconcileHomeBottomGradient(HG999PlayerRenderBinding *binding)
 }
 
 // cell布局与原生播放器晚布局均从此处决策；仅几何确实改变时才创建快照。
-static void hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRestore,
+static HG999PlayerRenderAction hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRestore,
                                                  BOOL playerLayoutCompleted) {
     if (!cellView || (!forceRestore && objc_getAssociatedObject(cellView, &hg999_recyclingPlayerCellKey))) {
-        return;
+        return HG999PlayerRenderActionIgnore;
     }
     UIView *playerView = hg999_cellPlayer(cellView);
     UIView *mediaContainer = hg999_cellMediaContainer(cellView);
@@ -1442,15 +1495,16 @@ static void hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRestore
         guard = hg999_playerRenderGuard(playerView);
     }
     BOOL episode = !forceRestore && hg999_isActiveEpisodeCell(cellView);
-    BOOL active = !forceRestore && (episode || (hg999_fullscreenHomeListForCell(cellView) &&
+    UIViewController *homeList = forceRestore ? nil : hg999_fullscreenHomeListForCell(cellView);
+    BOOL active = !forceRestore && (episode || (homeList &&
         hg999_videoPlayerCellIsPortrait(cellView)));
     BOOL bindingIsCurrent = binding && binding.owner == cellView &&
         binding.player == playerView && binding.mediaContainer == mediaContainer &&
         hg999_playerRenderBindingMatches(binding);
     if (hg999_playerRenderAction(active, bindingIsCurrent,
-            binding.applying || guard.applying, binding.recycling || guard.recycling) ==
+            binding.applying || guard.applying, binding.recycling || guard.recycling, NO) ==
         HG999PlayerRenderActionIgnore) {
-        return;
+        return HG999PlayerRenderActionIgnore;
     }
 
     BOOL validPair = hg999_playerBelongsToCell(cellView, mediaContainer, playerView);
@@ -1469,27 +1523,49 @@ static void hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRestore
     if (active && validPair && !binding) {
         // 必须早于 surface getter：playerView 首次布局时渲染子树可能仍为 nil。
         binding = hg999_bindPlayerRender(cellView, mediaContainer, playerView);
+        if (!episode && homeList) {
+            binding.homeBinding = YES;
+            binding.homeList = homeList;
+            binding.homeContext = hg999_listPlayerForController(homeList);
+            binding.homeCollection = hg999_videoCollectionForList(homeList);
+            binding.homeWindow = homeList.viewIfLoaded.window;
+        }
     }
 
     bindingIsCurrent = binding && binding.owner == cellView &&
         binding.player == playerView && binding.mediaContainer == mediaContainer &&
         hg999_playerRenderBindingMatches(binding);
     BOOL recycling = binding.recycling;
+    BOOL transientHomeDetach = !forceRestore && bindingIsCurrent &&
+        hg999_preserveDetachedHomeBinding(binding);
     HG999PlayerRenderAction action = hg999_playerRenderAction(
-        active, bindingIsCurrent, binding.applying, recycling);
-    if (action == HG999PlayerRenderActionIgnore) {
-        return;
+        active, bindingIsCurrent, binding.applying, recycling, transientHomeDetach);
+    if (action == HG999PlayerRenderActionPreserve) {
+        if (!hg999_detachedHomeBindings) {
+            hg999_detachedHomeBindings = [NSHashTable weakObjectsHashTable];
+            // 外部偏好变化和主开关关闭也回收离窗绑定；观察者不捕获旧视图。
+            [[NSNotificationCenter defaultCenter] addObserverForName:HG999PreferencesChanged
+                object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+                    hg999_refreshDetachedHomeBindings(nil);
+                }];
+        }
+        [hg999_detachedHomeBindings addObject:binding];
+    } else if (binding) {
+        [hg999_detachedHomeBindings removeObject:binding];
+    }
+    if (action == HG999PlayerRenderActionIgnore || action == HG999PlayerRenderActionPreserve) {
+        return action;
     }
     if (action == HG999PlayerRenderActionRestore) {
         if (binding) {
             hg999_retirePlayerRenderBinding(binding, forceRestore);
         }
-        return;
+        return action;
     }
 
     HG999PlayerRenderBinding *currentGuard = hg999_playerRenderGuard(cellView);
     if (currentGuard && currentGuard != binding) {
-        return;
+        return HG999PlayerRenderActionIgnore;
     }
     binding.applying = YES;
     objc_setAssociatedObject(cellView, &hg999_playerRenderGuardKey, binding,
@@ -1517,19 +1593,20 @@ static void hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRestore
         }
         binding.applying = NO;
     }
+    return HG999PlayerRenderActionApply;
 }
 
-// 原生建好首卡后先完成同一份几何，再允许它挂窗；不接管封面显隐或播放时机。
-static void hg999_prepareHomeInitialLayout(FQVShortVideoPlayerCellView *cell,
-                                            FQVShortVideoDataModel *model,
+// 原生绑定完成后沿真实 cell/player 归属协调，不接管封面或播放时机。
+static void hg999_prepareHomeBoundPlayer(FQVShortVideoPlayerCellView *cell,
+                                            FQVShortVideoDataModel *model, FQVPlayer *player,
                                             UIViewController *expectedList) {
-    if (!expectedList || hg999_homeInitialSetupList(cell, model, YES) != expectedList) return;
-    FQVPlayer *player = hg999_cellPlayer(cell);
+    if (!expectedList || !player || cell.model != model || model.cellView != cell ||
+        hg999_cellPlayer(cell) != player ||
+        hg999_homeBindingListForCell(cell, model, YES) != expectedList) return;
     UIView *media = hg999_cellMediaContainer(cell);
-    if (!player || !media || !hg999_playerBelongsToCell(cell, media, player) ||
-        hg999_playerRenderBinding(cell) || hg999_playerRenderBinding(player) ||
+    if (!media || !hg999_playerBelongsToCell(cell, media, player) ||
         hg999_playerRenderGuard(cell).applying || hg999_playerRenderGuard(player).applying) return;
-    HG999HomeInitialLayout *scope = [HG999HomeInitialLayout new];
+    HG999HomeBindingScope *scope = [HG999HomeBindingScope new];
     scope.cell = cell;
     scope.model = model;
     scope.list = expectedList;
@@ -1538,13 +1615,13 @@ static void hg999_prepareHomeInitialLayout(FQVShortVideoPlayerCellView *cell,
     [UIView performWithoutAnimation:^{
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
-        HG999HomeInitialLayout *previous = hg999_activeHomeInitialLayout;
-        hg999_activeHomeInitialLayout = scope;
+        HG999HomeBindingScope *previous = hg999_activeHomeBindingScope;
+        hg999_activeHomeBindingScope = scope;
         @try {
             // 复用原生缓存、容器和 renderer 的唯一写者及原生尺寸快照。
             hg999_coordinateCellPlayerRender(cell, NO, NO);
         } @finally {
-            hg999_activeHomeInitialLayout = previous;
+            hg999_activeHomeBindingScope = previous;
             [CATransaction commit];
         }
     }];
@@ -1822,15 +1899,34 @@ static void hg999_reconcilePlayerCellLayout(UIView *cellView) {
     HG999PlayerRenderBinding *guard = hg999_playerRenderGuard(cellView);
     if (guard.applying || hg999_playerRenderBinding(cellView).recycling ||
         objc_getAssociatedObject(cellView, &hg999_recyclingPlayerCellKey)) return;
-    hg999_coordinateCellPlayerRender(cellView, NO, NO);
-    hg999_reconcilePlayerCellControls(cellView);
-    hg999_reconcileHomeBottomGradient(hg999_playerRenderBinding(cellView));
+    HG999PlayerRenderAction action = hg999_coordinateCellPlayerRender(cellView, NO, NO);
+    if (action != HG999PlayerRenderActionPreserve) {
+        hg999_reconcilePlayerCellControls(cellView);
+        hg999_reconcileHomeBottomGradient(hg999_playerRenderBinding(cellView));
+    }
+}
+
+static void hg999_refreshDetachedHomeBindings(UIViewController *leavingList) {
+    if (![NSThread isMainThread]) return;
+    for (HG999PlayerRenderBinding *binding in hg999_detachedHomeBindings.allObjects) {
+        if (leavingList && binding.homeList != leavingList) continue;
+        if (binding.applying || binding.recycling) continue;
+        UIView *owner = binding.owner;
+        if (!owner || hg999_playerRenderBinding(owner) != binding ||
+            hg999_playerRenderBinding(binding.player) != binding) {
+            // 旧 owner 失效时仍沿原恢复器核验 player 所有权，不触碰新 owner 的控件。
+            hg999_retirePlayerRenderBinding(binding, NO);
+            continue;
+        }
+        if (!leavingList && hg999_preserveDetachedHomeBinding(binding)) continue;
+        HG999PlayerRenderAction action = hg999_coordinateCellPlayerRender(owner, leavingList != nil, NO);
+        if (action == HG999PlayerRenderActionRestore) hg999_restoreCellControlGeometry(owner);
+    }
 }
 
 static void hg999_reconcilePlayerCellPresentation(UIView *cellView, BOOL modelDisplayed) {
     // 横屏没有 renderer 绑定；首次挂窗和原有展示/离窗事件统一从这里协调。
-    if (((modelDisplayed || !cellView.window) &&
-         (hg999_playerRenderBinding(cellView) || hg999_cellControlGeometry(cellView))) ||
+    if (hg999_playerRenderBinding(cellView) || hg999_cellControlGeometry(cellView) ||
         (modelDisplayed && hg999_fullscreenHomeListForCell(cellView)) ||
         hg999_isMountedHomeFirstFrameCell(cellView) || hg999_isActiveEpisodeCell(cellView)) {
         [UIView performWithoutAnimation:^{
@@ -1914,14 +2010,33 @@ static FQVShortVideoPlayerCellView *hg999_mountedCellForPlayerControl(UIView *co
 
 %hook FQVShortVideoPlayerCellView
 
-- (void)setModel:(FQVShortVideoDataModel *)model {
-    UIViewController *initialList = nil;
-    if ([NSThread isMainThread] && !hg999_playerRenderBinding((UIView *)self) &&
-        !hg999_playerRenderBinding(hg999_cellPlayer((UIView *)self))) {
-        initialList = hg999_homeInitialSetupList(self, model, NO);
+- (void)bindPlayer:(FQVPlayer *)player {
+    BOOL onMain = [NSThread isMainThread];
+    FQVShortVideoDataModel *model = onMain ? self.model : nil;
+    id context = onMain ? self.listVCContext : nil;
+    UIViewController *list = onMain && [player isKindOfClass:objc_lookUpClass("FQVPlayer")]
+        ? hg999_homeBindingListForCell(self, model, YES) : nil;
+    void (^bindAndCoordinate)(void) = ^{
+        %orig(player);
+        if (list && self.model == model && model.cellView == self &&
+            self.listVCContext == context && hg999_cellPlayer((UIView *)self) == player &&
+            hg999_homeBindingListForCell(self, model, YES) == list) {
+            hg999_prepareHomeBoundPlayer(self, model, player, list);
+        }
+    };
+    if (list) {
+        [UIView performWithoutAnimation:^{
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            @try {
+                bindAndCoordinate();
+            } @finally {
+                [CATransaction commit];
+            }
+        }];
+    } else {
+        bindAndCoordinate();
     }
-    %orig;
-    hg999_prepareHomeInitialLayout(self, model, initialList);
 }
 
 - (void)layoutSubviews {
@@ -2193,6 +2308,7 @@ void hg999_refreshShortVideoAdFilter(void) {
 // 设置开关或返回首页后请求当前短视频列表和可见竖屏 renderer 重新布局。
 void hg999_refreshVideoFeedLayout(void) {
     void (^refresh)(void) = ^{
+        hg999_refreshDetachedHomeBindings(nil);
         SSTabBarController *root = hg999_rootTabBarController();
         UIViewController *episode = hg999_activeEpisodeListController();
         if (episode) {

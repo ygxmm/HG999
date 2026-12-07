@@ -22,22 +22,22 @@ def body(sig, text=src):
     return ''
 
 cell_hook = src.partition('%hook FQVShortVideoPlayerCellView\n')[2].partition('%end')[0]
-setup = body('- (void)setModel:', cell_hook)
-lookup = body('static UIViewController *hg999_homeInitialSetupList(')
-scoped = body('static UIViewController *hg999_initializingHomeListForCell(')
-prepare = body('static void hg999_prepareHomeInitialLayout(')
+setup = body('- (void)bindPlayer:', cell_hook)
+lookup = body('static UIViewController *hg999_homeBindingListForCell(')
+scoped = body('static UIViewController *hg999_scopedHomeListForCell(')
+prepare = body('static void hg999_prepareHomeBoundPlayer(')
 owner = body('static UIViewController *hg999_fullscreenHomeListForCell(')
 mount = body('- (void)didMoveToWindow', cell_hook)
 present = body('static void hg999_reconcilePlayerCellPresentation(')
 checks = {
-    '原生setModel一次且在离窗补齐之前': setup.count('%orig') == 1 and setup.find('%orig') < setup.find('hg999_prepareHomeInitialLayout(') and 'hg999_homeInitialSetupList(self, model, NO)' in setup,
-    '精确首项归属并排除详情缓存和拖动更新': all(x in lookup for x in ['hg999_findActiveHomeFeedListController', 'hg999_listPlayerForController', 'cell.listVCContext', 'adapter.collectionView != collection', 'adapter.viewController != list', 'adapter.isInUpdateBlock', '[adapter objectAtSection:0] != model', '[adapter sectionForObject:model] != 0', 'collection.visibleCells.count', 'collection.isDragging', 'collection.isDecelerating', 'collection.isTracking', 'hg999_rootNavigationHost(root) != root', 'hg999_selectedTabTopController(root) != feed']),
-    '开启竖屏且离窗同尺寸才可处理': all(x in lookup for x in ['[NSThread isMainThread]', 'hg999_isVideoFullscreenEnabled()', 'hg999_isEnabled', 'model.isEpisodeModel', 'hg999_videoModelIsPortrait(model)', 'cell.window', 'cell.superview', 'CGRectEqualToRect', 'collection.window', 'list.viewIfLoaded.window', 'hg999_initialHomeCellAllowed']),
-    '原生前空模型和原生后双向绑定分别校验': all(x in lookup for x in ['modelInstalled', 'cell.model != model', 'model.cellView != cell', 'cell.model != nil', 'model.cellView && model.cellView != cell']),
-    '同步scope不缓存跨回合任务且finally归还': all(x in prepare for x in ['hg999_homeInitialSetupList(cell, model, YES)', 'hg999_activeHomeInitialLayout = scope', 'hg999_activeHomeInitialLayout = previous', '@try', '@finally', 'performWithoutAnimation', 'setDisableActions:YES', 'hg999_coordinateCellPlayerRender(cell, NO, NO)']) and not any(x in prepare for x in ['dispatch_async', 'dispatch_after', 'NSTimer', 'CADisplayLink']),
-    '写入前核对同模型列表播放器与媒体归属': all(x in scoped for x in ['scope.cell != cellView', 'cell.model != scope.model', 'cell.vPlayer != scope.player', 'cell.playerSuperView != scope.media', 'hg999_homeInitialSetupList(cell, scope.model, YES) != scope.list']) and 'hg999_initializingHomeListForCell(cellView)' in owner,
-    '不造第二个几何写者或强改UI缓存': not re.search(r'\.(?:frame|bounds|hidden|alpha|portraitVideoSize|currentVideoDataModel)\s*=', lookup + scoped + prepare + setup) and 'setPortraitVideoSize:' not in src and '- (void)setPlayerViewFrame:' not in src and '- (void)setContainerViewFrame:' not in src,
-    '挂窗重复首帧分支合并到既有展示协调': 'hg999_prepareHomeFirstFrame' not in mount and 'hg999_reconcilePlayerCellPresentation' in mount and 'hg999_isMountedHomeFirstFrameCell(cellView)' in present and 'hg999_reconcilePlayerCellLayout(cellView)' in present,
+    '原生绑定一次且在最终协调之前': setup.count('%orig') == 1 and setup.find('%orig') < setup.find('hg999_prepareHomeBoundPlayer(') and '- (void)setModel:' not in cell_hook,
+    '实际数据源归属与首项未发布保护': all(x in lookup for x in ['hg999_findActiveHomeFeedListController', 'hg999_listPlayerForController', 'cell.listVCContext', 'adapter.collectionView != collection', 'adapter.viewController != list', 'adapter.isInUpdateBlock', '[adapter objectAtSection:section] != model', 'section != 0', 'collection.isDragging', 'collection.isDecelerating', 'collection.isTracking', 'hg999_rootNavigationHost(root) != root', 'hg999_selectedTabTopController(root) != feed']),
+    '开启竖屏同视口才可协调实际绑定': all(x in lookup for x in ['[NSThread isMainThread]', 'hg999_isVideoFullscreenEnabled()', 'hg999_isEnabled', 'model.isEpisodeModel', 'hg999_videoModelIsPortrait(model)', 'CGRectEqualToRect', 'collection.window', 'list.viewIfLoaded.window']),
+    '模型始终双向且绑定原生后再次核身份': all(x in lookup for x in ['cell.model != model', 'model.cellView != cell']) and all(x in setup for x in ['self.model == model', 'model.cellView == self', 'self.listVCContext == context']),
+    '同步scope不跨回合且finally归还': all(x in prepare for x in ['hg999_homeBindingListForCell(cell, model, YES)', 'hg999_activeHomeBindingScope = scope', 'hg999_activeHomeBindingScope = previous', '@try', '@finally', 'performWithoutAnimation', 'setDisableActions:YES', 'hg999_coordinateCellPlayerRender(cell, NO, NO)']) and not any(x in prepare for x in ['dispatch_async', 'dispatch_after', 'NSTimer', 'CADisplayLink']),
+    '写入前核对真实模型列表播放器与媒体归属': all(x in scoped for x in ['scope.cell != cellView', 'cell.model != scope.model', 'cell.vPlayer != scope.player', 'cell.playerSuperView != scope.media', 'hg999_homeBindingListForCell(cell, scope.model, YES) != scope.list']) and 'hg999_scopedHomeListForCell(cellView)' in owner,
+    '仍然没有第二个几何写者或直接改原生缓存': not re.search(r'\.(?:frame|bounds|hidden|alpha|portraitVideoSize|currentVideoDataModel)\s*=', lookup + scoped + prepare + setup) and 'setPortraitVideoSize:' not in src and '- (void)setPlayerViewFrame:' not in src and '- (void)setContainerViewFrame:' not in src,
+    '挂窗原有路径共用展示协调': 'hg999_prepareHomeFirstFrame' not in mount and 'hg999_reconcilePlayerCellPresentation' in mount and 'hg999_isMountedHomeFirstFrameCell(cellView)' in present and 'hg999_reconcilePlayerCellLayout(cellView)' in present,
 }
 for name, ok in checks.items():
     print('PASS' if ok else 'FAIL', name)
@@ -49,7 +49,6 @@ def definition(sig):
     at = src.index(sig)
     return src[at:src.index('{', at) + 1] + body(sig) + '}\n'
 production = ''.join(definition(x) for x in [
-    'static BOOL hg999_initialHomeCellAllowed(',
     'static CGRect hg999_fullscreenRenderRect(',
     'static CGRect hg999_originalPlayerRect(',
 ])
@@ -62,9 +61,6 @@ typedef struct { CGPoint origin; CGSize size; } CGRect;
 static CGRect CGRectMake(double x,double y,double w,double h){return (CGRect){{x,y},{w,h}};}
 static int CGRectEqualToRect(CGRect a,CGRect b){return a.origin.x==b.origin.x && a.origin.y==b.origin.y && a.size.width==b.size.width && a.size.height==b.size.height;}
 ''' + production + '\nint main(void){\n'
-for detached, current, same, idle, first, empty in itertools.product([0, 1], repeat=6):
-    expected = detached and idle and first and empty and (not current or same)
-    program += f'assert(hg999_initialHomeCellAllowed({detached},{current},{same},{idle},{first},{empty})=={int(expected)});\n'
 program += '''
 CGRect cell=CGRectMake(0,0,393,852),native=CGRectMake(0,0,393,762);
 CGRect target=hg999_fullscreenRenderRect(cell);
@@ -89,4 +85,4 @@ with tempfile.TemporaryDirectory(prefix='hg999-initial-layout-') as td:
     path.write_text(program)
     subprocess.run([cc, '-Wall', '-Wextra', '-Werror', str(path), '-o', str(Path(td) / 'policy')], check=True)
     subprocess.run([str(Path(td) / 'policy')], check=True)
-print('PASS 生产64组合、重复事件与原生恢复/foreign写入')
+print('PASS 生产几何、重复事件与原生恢复/foreign写入')

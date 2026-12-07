@@ -36,7 +36,7 @@ cell_reconcile = body("static void hg999_reconcilePlayerCellLayout(").replace(
     "hg999_reconcilePlayerCellControls(cellView);", cell_controls)
 native_player_hook = layout.partition("%hook FQVPlayer\n")[2].partition("%end")[0]
 native_layout = body("- (void)layoutSubviews", native_player_hook)
-coordinate = body("static void hg999_coordinateCellPlayerRender(")
+coordinate = body("static HG999PlayerRenderAction hg999_coordinateCellPlayerRender(")
 binding_helper = body("static HG999PlayerRenderBinding *hg999_bindPlayerRender(")
 surface_match = body("static BOOL hg999_playerRenderSurfaceMatches(")
 apply_control = body("static void hg999_applyPlayerControlGeometry(")
@@ -108,7 +108,8 @@ checks = {
         token in scope for token in ["hg999_isEnabled", "hg999_isVideoFullscreenEnabled",
                                     "hg999_homePortraitFeedController"])
         and "hg999_videoPlayerCellIsPortrait" not in scope
-        and re.search(r"hg999_fullscreenHomeListForCell\(cellView\)\s*&&\s*hg999_videoPlayerCellIsPortrait\(cellView\)", coordinate) is not None,
+        and "homeList = forceRestore ? nil : hg999_fullscreenHomeListForCell(cellView)" in coordinate
+        and re.search(r"homeList\s*&&\s*hg999_videoPlayerCellIsPortrait\(cellView\)", coordinate) is not None,
     "横屏控件只在原生同窗底栏和当前卡片归属都确认时限高": bool(landscape_policy)
         and all(token in landscape_route for token in (
             "cell.listVCContext", "listPlayer.currentVideoDataModel", "[listPlayer isFullScreen]",

@@ -83,7 +83,7 @@ action_enum = extract_action_enum()
 action_pattern = (
     r"static\s+HG999PlayerRenderAction\s+hg999_playerRenderAction\s*"
     r"\(\s*BOOL\s+active\s*,\s*BOOL\s+bound\s*,\s*BOOL\s+applying\s*,"
-    r"\s*BOOL\s+recycling\s*\)"
+    r"\s*BOOL\s+recycling\s*,\s*BOOL\s+transientHomeDetach\s*\)"
 )
 action_match = re.search(action_pattern, source)
 action_function = ""
@@ -93,7 +93,7 @@ if action_match:
         action_function = source[action_match.start():end]
 
 coordinator_pattern = (
-    r"static\s+void\s+hg999_coordinateCellPlayerRender\s*"
+    r"static\s+HG999PlayerRenderAction\s+hg999_coordinateCellPlayerRender\s*"
     r"\(\s*UIView\s*\*\s*cellView\s*,\s*BOOL\s+forceRestore\s*,"
     r"\s*BOOL\s+playerLayoutCompleted\s*\)"
 )
@@ -164,7 +164,8 @@ check("尺寸变更重锚同步核对同一模型和当前活动分类，不保�
 
 check("播放器 renderer 仍由竖屏门槛控制，不借横屏控件路径扩画面",
       bool(cell_active_helper) and "hg999_videoPlayerCellIsPortrait" not in cell_active_helper
-      and re.search(r"hg999_fullscreenHomeListForCell\(cellView\)\s*&&\s*hg999_videoPlayerCellIsPortrait\(cellView\)", coordinator)
+      and "homeList = forceRestore ? nil : hg999_fullscreenHomeListForCell(cellView)" in coordinator
+      and re.search(r"homeList\s*&&\s*hg999_videoPlayerCellIsPortrait\(cellView\)", coordinator)
       and "hg999_homeLandscapeControlHeight" not in coordinator
       and "hg999_videoModelSize" in source and "getVideoWidth" in source and "getVideoHeight" in source)
 check("横屏或未知方向命中 restore 分支而非全屏 apply",
@@ -310,20 +311,19 @@ int main(void) {
     for (int applying = 0; applying <= 1; ++applying)
     for (int recycling = 0; recycling <= 1; ++recycling) {
         HG999PlayerRenderAction got = hg999_playerRenderAction(
-            active, bound, applying, recycling);
+            active, bound, applying, recycling, 0);
         HG999PlayerRenderAction expected =
             (applying || recycling) ? HG999PlayerRenderActionIgnore :
             ((active && bound) ? HG999PlayerRenderActionApply :
                                  HG999PlayerRenderActionRestore);
         assert(got == expected);
     }
-    // 一次布局周期：就绪前仍保留绑定；原生完成后可 apply；重入跳过；
-    // 禁用/回收恢复；下一次新 owner 可重新 apply。
-    assert(hg999_playerRenderAction(1,1,0,0)==HG999PlayerRenderActionApply);
-    assert(hg999_playerRenderAction(1,1,1,0)==HG999PlayerRenderActionIgnore);
-    assert(hg999_playerRenderAction(0,1,0,0)==HG999PlayerRenderActionRestore);
-    assert(hg999_playerRenderAction(1,1,0,1)==HG999PlayerRenderActionIgnore);
-    assert(hg999_playerRenderAction(1,1,0,0)==HG999PlayerRenderActionApply);
+    // 未具备临时重挂身份时，原有16种动作和回收/重入语义不变。
+    assert(hg999_playerRenderAction(1,1,0,0,0)==HG999PlayerRenderActionApply);
+    assert(hg999_playerRenderAction(1,1,1,0,0)==HG999PlayerRenderActionIgnore);
+    assert(hg999_playerRenderAction(0,1,0,0,0)==HG999PlayerRenderActionRestore);
+    assert(hg999_playerRenderAction(1,1,0,1,0)==HG999PlayerRenderActionIgnore);
+    assert(hg999_playerRenderAction(1,1,0,0,0)==HG999PlayerRenderActionApply);
     return 0;
 }
 """

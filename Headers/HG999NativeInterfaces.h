@@ -219,6 +219,8 @@ static inline SSTabBarController *hg999_rootTabBarController(void) {
 @property (nonatomic, strong) UIView *playerSuperView;
 @property (nonatomic, strong) FQVShortVideoDataModel *model;
 @property (nonatomic, weak) id<FQVShortVideoListVCContext> listVCContext;
+// 7.4.7.32 原始方法表与 PID8732 实际派发确认：v24@0:8@16。
+- (void)bindPlayer:(FQVPlayer *)player;
 @property (nonatomic, strong) UIImageView *leftBottomCorRadiusImageView;
 @property (nonatomic, strong) UIImageView *rightBottomCorRadiusImageView;
 @end
