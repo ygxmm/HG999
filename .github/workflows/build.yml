@@ -113,6 +113,9 @@ jobs:
       - name: 核验首页首帧交接与旧回调隔离
         run: python3 Tests/check_home_first_frame.py
 
+      - name: 核验首次离窗准备与原生尺寸恢复
+        run: python3 Tests/check_home_initial_layout.py
+
       - name: Verify individual tab hiding and centered layout
         run: python3 Tests/check_tabbar_items.py
 

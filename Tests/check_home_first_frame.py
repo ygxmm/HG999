@@ -36,7 +36,7 @@ checks = {
     '原生播放器布局也能发现首次首页owner': 'hg999_mountedRenderCellForPlayer(playerView)' in body('- (void)layoutSubviews', hook),
     '首页早期资格核对原生双向归属及可见唯一中心': all(t in home for t in ['hg999_fullscreenHomeListForCell', 'model.cellView != cell', 'cell.listVCContext != listPlayer', 'outer.model != model', 'listPlayer.isFullScreen', 'model.isEpisodeModel', 'hg999_videoPlayerCellIsPortrait', 'collection.visibleCells', 'CGRectContainsPoint', 'collection.isDragging', 'collection.isDecelerating', 'collection.isTracking', 'hg999_homeFirstFrameModelAllowed']),
     '首帧不造第二写者且禁隐式动画': all(t in prepare for t in ['hg999_coordinateCellPlayerRender(cell, NO, YES)', 'performWithoutAnimation', 'setDisableActions:YES', '@finally']) and not re.search(r'\.(?:frame|bounds|backgroundColor|hidden|alpha|currentVideoDataModel)\s*=', prepare),
-    '首次入窗先走同一个精确首页renderer入口': 'hg999_prepareHomeFirstFrame' in mount and 'hg999_reconcilePlayerCellPresentation' in mount,
+    '首次入窗复用统一展示协调且不重复补高': 'hg999_prepareHomeFirstFrame' not in mount and 'hg999_reconcilePlayerCellPresentation' in mount and 'hg999_isMountedHomeFirstFrameCell(cellView)' in body('static void hg999_reconcilePlayerCellPresentation('),
     '无计时兜底或播放控制写入': not any(t in ready + prepare + home + resolve for t in ['dispatch_after', 'dispatch_async', 'CADisplayLink', 'NSTimer', 'prepareToPlay', 'setCurrentPlaybackTime', 'setMuted', 'snapshotViewAfterScreenUpdates']),
 }
 for name, ok in checks.items():

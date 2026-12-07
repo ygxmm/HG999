@@ -228,6 +228,13 @@ static BOOL hg999_videoPlayerCellIsPortrait(UIView *cellView) {
     }
 
     FQVShortVideoPlayerCellView *cell = (FQVShortVideoPlayerCellView *)cellView;
+    // 首卡尚未挂到外层 collection cell 时，已安装的双向模型也可提供素材尺寸。
+    FQVShortVideoDataModel *boundModel = [cell respondsToSelector:@selector(model)] ? cell.model : nil;
+    double boundWidth = 0.0, boundHeight = 0.0;
+    if ([boundModel respondsToSelector:@selector(cellView)] && boundModel.cellView == cell &&
+        hg999_videoModelSize(boundModel, &boundWidth, &boundHeight)) {
+        return hg999_videoSizeIsPortrait(boundWidth, boundHeight);
+    }
     FQVPlayer *player = [cell respondsToSelector:@selector(vPlayer)] ? cell.vPlayer : nil;
     TTVideoEngine *engine = [player respondsToSelector:@selector(videoEngine)] ? [player videoEngine] : nil;
     if ([engine isKindOfClass:objc_lookUpClass("TTVideoEngine")] &&
@@ -563,6 +570,21 @@ static HG999PlayerRenderAction hg999_playerRenderAction(BOOL active, BOOL bound,
 
 @implementation HG999PlayerRenderBinding
 @end
+
+// 只在原生 setModel: 返回到首次挂窗之间临时借用归属，不跨队列保留任务。
+@interface HG999HomeInitialLayout : NSObject
+@property (nonatomic, weak) FQVShortVideoPlayerCellView *cell;
+@property (nonatomic, weak) FQVShortVideoDataModel *model;
+@property (nonatomic, weak) UIViewController *list;
+@property (nonatomic, weak) FQVPlayer *player;
+@property (nonatomic, weak) UIView *media;
+@end
+
+@implementation HG999HomeInitialLayout
+@end
+
+// 仅主线程同步作用域可访问；嵌套调用在 finally 中归还上一个作用域。
+static HG999HomeInitialLayout *hg999_activeHomeInitialLayout;
 
 static CGRect hg999_originalPlayerRect(CGRect native,
                                            CGRect applied,
@@ -1207,6 +1229,73 @@ static void hg999_applyEpisodeRenderGeometry(HG999PlayerRenderBinding *binding) 
     }];
 }
 
+// 首次离窗准备不沿未挂载的视图树猜 owner，只认实际选中首页的首项模型。
+static BOOL hg999_initialHomeCellAllowed(BOOL detached, BOOL hasCurrent, BOOL matchesCurrent,
+                                        BOOL scrollIdle, BOOL firstSection, BOOL noVisibleCells) {
+    return detached && scrollIdle && firstSection && noVisibleCells &&
+        (!hasCurrent || matchesCurrent);
+}
+
+static UIViewController *hg999_homeInitialSetupList(FQVShortVideoPlayerCellView *cell,
+                                                    FQVShortVideoDataModel *model,
+                                                    BOOL modelInstalled) {
+    if (![NSThread isMainThread] || ![[HG999Config hg999_shared] hg999_isEnabled] ||
+        !hg999_isVideoFullscreenEnabled() || !cell || cell.window || cell.superview ||
+        cell.hidden || cell.alpha <= 0.01 ||
+        objc_getAssociatedObject(cell, &hg999_recyclingPlayerCellKey) ||
+        ![model isKindOfClass:objc_lookUpClass("FQVShortVideoDataModel")] ||
+        model.isEpisodeModel || !hg999_videoModelIsPortrait(model) ||
+        !CGAffineTransformIsIdentity(cell.transform) || cell.layer.mask) return nil;
+    if (modelInstalled) {
+        if (cell.model != model || model.cellView != cell) return nil;
+    } else if (cell.model != nil || (model.cellView && model.cellView != cell)) {
+        return nil;
+    }
+
+    SSTabBarController *root = hg999_rootTabBarController();
+    UIViewController *feed = hg999_homePortraitFeedController();
+    if (!root || !feed || hg999_rootNavigationHost(root) != root ||
+        hg999_selectedTabTopController(root) != feed ||
+        root.presentedViewController || feed.presentedViewController) return nil;
+    UIViewController *list = hg999_findActiveHomeFeedListController(feed);
+    FQVShortVideoListPlayer *listPlayer = hg999_listPlayerForController(list);
+    UICollectionView *collection = hg999_videoCollectionForList(list);
+    UIWindow *window = list.viewIfLoaded.window;
+    if (!window || feed.viewIfLoaded.window != window || !listPlayer ||
+        cell.listVCContext != (id)listPlayer || listPlayer.isFullScreen || !collection ||
+        collection.window != window || collection.hidden || collection.alpha <= 0.01 ||
+        list.presentedViewController ||
+        !hg999_videoSizeIsPortrait(cell.bounds.size.width, cell.bounds.size.height) ||
+        !CGRectEqualToRect(cell.bounds, hg999_fullscreenRenderRect(collection.bounds)) ||
+        !CGSizeEqualToSize(collection.bounds.size, list.viewIfLoaded.bounds.size) ||
+        fabs(collection.contentOffset.x) > 0.5 || fabs(collection.contentOffset.y) > 0.5) return nil;
+    IGListAdapter *adapter = (IGListAdapter *)collection.dataSource;
+    if (![adapter isKindOfClass:objc_lookUpClass("IGListAdapter")] ||
+        adapter.collectionView != collection || adapter.viewController != list ||
+        ![adapter respondsToSelector:@selector(isInUpdateBlock)] || adapter.isInUpdateBlock ||
+        ![adapter respondsToSelector:@selector(objectAtSection:)] ||
+        ![adapter respondsToSelector:@selector(sectionForObject:)] ||
+        [collection numberOfSections] < 1 || [collection numberOfItemsInSection:0] != 1 ||
+        [adapter objectAtSection:0] != model || [adapter sectionForObject:model] != 0) return nil;
+    FQVShortVideoDataModel *current = listPlayer.currentVideoDataModel;
+    BOOL idle = !collection.isDragging && !collection.isDecelerating && !collection.isTracking;
+    return hg999_initialHomeCellAllowed(!cell.window && !cell.superview, current != nil,
+        current == model, idle, YES, collection.visibleCells.count == 0) ? list : nil;
+}
+
+static UIViewController *hg999_initializingHomeListForCell(UIView *cellView) {
+    if (![NSThread isMainThread]) return nil;
+    HG999HomeInitialLayout *scope = hg999_activeHomeInitialLayout;
+    if (!scope || scope.cell != cellView) return nil;
+    FQVShortVideoPlayerCellView *cell = scope.cell;
+    if (!scope.model || !scope.player || !scope.media || !scope.list ||
+        cell.model != scope.model || cell.vPlayer != scope.player ||
+        cell.playerSuperView != scope.media ||
+        !hg999_playerBelongsToCell(cell, scope.media, scope.player) ||
+        hg999_homeInitialSetupList(cell, scope.model, YES) != scope.list) return nil;
+    return scope.list;
+}
+
 static UIViewController *hg999_fullscreenHomeListForCell(UIView *cellView) {
     if (![[HG999Config hg999_shared] hg999_isEnabled] ||
         !hg999_isVideoFullscreenEnabled()) {
@@ -1214,10 +1303,10 @@ static UIViewController *hg999_fullscreenHomeListForCell(UIView *cellView) {
     }
     UIViewController *listController = hg999_findActiveHomeFeedListController(
         hg999_homePortraitFeedController());
-    if (!listController.isViewLoaded || ![cellView isDescendantOfView:listController.view]) {
-        return nil;
+    if (listController.isViewLoaded && [cellView isDescendantOfView:listController.view]) {
+        return listController;
     }
-    return listController;
+    return hg999_initializingHomeListForCell(cellView);
 }
 
 // currentModel 尚未发布时，仅允许静止列表的唯一中心卡片；已有当前模型必须匹配。
@@ -1428,6 +1517,37 @@ static void hg999_coordinateCellPlayerRender(UIView *cellView, BOOL forceRestore
         }
         binding.applying = NO;
     }
+}
+
+// 原生建好首卡后先完成同一份几何，再允许它挂窗；不接管封面显隐或播放时机。
+static void hg999_prepareHomeInitialLayout(FQVShortVideoPlayerCellView *cell,
+                                            FQVShortVideoDataModel *model,
+                                            UIViewController *expectedList) {
+    if (!expectedList || hg999_homeInitialSetupList(cell, model, YES) != expectedList) return;
+    FQVPlayer *player = hg999_cellPlayer(cell);
+    UIView *media = hg999_cellMediaContainer(cell);
+    if (!player || !media || !hg999_playerBelongsToCell(cell, media, player) ||
+        hg999_playerRenderBinding(cell) || hg999_playerRenderBinding(player) ||
+        hg999_playerRenderGuard(cell).applying || hg999_playerRenderGuard(player).applying) return;
+    HG999HomeInitialLayout *scope = [HG999HomeInitialLayout new];
+    scope.cell = cell;
+    scope.model = model;
+    scope.list = expectedList;
+    scope.player = player;
+    scope.media = media;
+    [UIView performWithoutAnimation:^{
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        HG999HomeInitialLayout *previous = hg999_activeHomeInitialLayout;
+        hg999_activeHomeInitialLayout = scope;
+        @try {
+            // 复用原生缓存、容器和 renderer 的唯一写者及原生尺寸快照。
+            hg999_coordinateCellPlayerRender(cell, NO, NO);
+        } @finally {
+            hg999_activeHomeInitialLayout = previous;
+            [CATransaction commit];
+        }
+    }];
 }
 
 // 首帧可显示前后只补齐同一当前卡片的画面；沿用已有快照和恢复，不触碰播放状态。
@@ -1708,12 +1828,20 @@ static void hg999_reconcilePlayerCellLayout(UIView *cellView) {
 }
 
 static void hg999_reconcilePlayerCellPresentation(UIView *cellView, BOOL modelDisplayed) {
-    // 横屏没有 renderer 绑定，但展示时仍需核对当下控件，离窗也要清理旧记录。
+    // 横屏没有 renderer 绑定；首次挂窗和原有展示/离窗事件统一从这里协调。
     if (((modelDisplayed || !cellView.window) &&
          (hg999_playerRenderBinding(cellView) || hg999_cellControlGeometry(cellView))) ||
         (modelDisplayed && hg999_fullscreenHomeListForCell(cellView)) ||
-        hg999_isActiveEpisodeCell(cellView)) {
-        hg999_reconcilePlayerCellLayout(cellView);
+        hg999_isMountedHomeFirstFrameCell(cellView) || hg999_isActiveEpisodeCell(cellView)) {
+        [UIView performWithoutAnimation:^{
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            @try {
+                hg999_reconcilePlayerCellLayout(cellView);
+            } @finally {
+                [CATransaction commit];
+            }
+        }];
     }
 }
 
@@ -1786,6 +1914,16 @@ static FQVShortVideoPlayerCellView *hg999_mountedCellForPlayerControl(UIView *co
 
 %hook FQVShortVideoPlayerCellView
 
+- (void)setModel:(FQVShortVideoDataModel *)model {
+    UIViewController *initialList = nil;
+    if ([NSThread isMainThread] && !hg999_playerRenderBinding((UIView *)self) &&
+        !hg999_playerRenderBinding(hg999_cellPlayer((UIView *)self))) {
+        initialList = hg999_homeInitialSetupList(self, model, NO);
+    }
+    %orig;
+    hg999_prepareHomeInitialLayout(self, model, initialList);
+}
+
 - (void)layoutSubviews {
     %orig;
     hg999_reconcilePlayerCellLayout((UIView *)self);
@@ -1798,10 +1936,6 @@ static FQVShortVideoPlayerCellView *hg999_mountedCellForPlayerControl(UIView *co
 
 - (void)didMoveToWindow {
     %orig;
-    if ([NSThread isMainThread] && hg999_isMountedHomeFirstFrameCell((UIView *)self)) {
-        FQVPlayer *player = hg999_cellPlayer((UIView *)self);
-        hg999_prepareHomeFirstFrame(self, self.model, player, player.videoEngine);
-    }
     hg999_reconcilePlayerCellPresentation((UIView *)self, NO);
 }
 
