@@ -49,18 +49,22 @@ class ArtifactTests(unittest.TestCase):
         self.root = Path(self.temp.name)
 
     def package(self, variant, *, architecture=None, version=VERSION, directory=None, filter_value=None, dylib=None,
-                package_name=collector.PACKAGE, author=collector.CREDIT):
+                package_name=collector.PACKAGE, display_name=collector.DISPLAY_NAME, author=collector.CREDIT,
+                conflicts=collector.LEGACY_PACKAGE, replaces=collector.LEGACY_PACKAGE):
         arch, install_dir = collector.SCHEMES[variant]
         tree = self.root / (variant + "-tree")
         control = tree / "DEBIAN"
         control.mkdir(parents=True, exist_ok=True)
-        (control / "control").write_text(
-            f"Package: {package_name}\nVersion: {version}\nArchitecture: {architecture or arch}\n"
-            f"Author: {author}\nMaintainer: {collector.CREDIT}\nDescription: synthetic fixture\n")
+        metadata = (f"Package: {package_name}\nName: {display_name}\nVersion: {version}\nArchitecture: {architecture or arch}\n"
+                    f"Author: {author}\nMaintainer: {collector.CREDIT}\nDescription: synthetic fixture\n")
+        for field, value in (("Conflicts", conflicts), ("Replaces", replaces)):
+            if value is not None:
+                metadata += f"{field}: {value}\n"
+        (control / "control").write_text(metadata)
         destination = tree / (directory or install_dir)
         destination.mkdir(parents=True, exist_ok=True)
-        (destination / "AxsHG999.dylib").write_bytes(dylib if dylib is not None else fat_dylib(variant=variant))
-        (destination / "AxsHG999.plist").write_bytes(plistlib.dumps(
+        (destination / "HG999.dylib").write_bytes(dylib if dylib is not None else fat_dylib(variant=variant))
+        (destination / "HG999.plist").write_bytes(plistlib.dumps(
             filter_value if filter_value is not None else collector.FILTER))
         packages = self.root / (variant + "-packages")
         packages.mkdir(exist_ok=True)
@@ -91,7 +95,8 @@ class ArtifactTests(unittest.TestCase):
 
     def test_reject_wrong_metadata(self):
         for kwargs in ({"architecture": "iphoneos-arm"}, {"version": "5.2.0-122"},
-                       {"package_name": "com.example.other"}, {"author": "Axs"}):
+                       {"package_name": collector.LEGACY_PACKAGE}, {"display_name": "Other"},
+                       {"author": "Other Author"}, {"conflicts": None}, {"replaces": None}):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 collector.inspect_deb(self.package("rootless", **kwargs), "rootless", VERSION)
 
@@ -137,9 +142,9 @@ class ArtifactTests(unittest.TestCase):
             collector.verify_all(args)
         rootful = args.artifacts / "packages-rootful"
         _, extracted = collector.inspect_deb(next(rootful.glob("*.deb")), "rootful", VERSION)
-        self.assertEqual((rootful / "AxsHG999.dylib").read_bytes(), extracted)
-        self.assertFalse((args.artifacts / "packages-rootless/AxsHG999.dylib").exists())
-        self.assertFalse((args.artifacts / "packages-roothide/AxsHG999.dylib").exists())
+        self.assertEqual((rootful / "HG999.dylib").read_bytes(), extracted)
+        self.assertFalse((args.artifacts / "packages-rootless/HG999.dylib").exists())
+        self.assertFalse((args.artifacts / "packages-roothide/HG999.dylib").exists())
 
     def test_reject_tamper_or_mixed_source(self):
         args = self.collect_three()
@@ -147,7 +152,7 @@ class ArtifactTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             collector.verify_all(args)
         args.source_sha = SHA
-        binary = args.artifacts / "packages-rootful/AxsHG999.dylib"
+        binary = args.artifacts / "packages-rootful/HG999.dylib"
         binary.write_bytes(binary.read_bytes() + b"tampered")
         with self.assertRaises(ValueError):
             collector.verify_all(args)

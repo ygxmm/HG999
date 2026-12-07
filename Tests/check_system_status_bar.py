@@ -23,44 +23,44 @@ def body(source, signature):
             return source[start + 1:end]
     return ""
 
-source = read("Hooks/AxsHG999SystemStatusBar.xm")
-prefs = read("Sources/AxsHG999FullscreenSetting.m")
-page = read("Hooks/AxsHG999SettingsPage.xm")
-header = read("Headers/AxsHG999NativeInterfaces.h")
-private = read("Headers/AxsHG999Private.h")
-config = read("Sources/AxsHG999Config.m")
+source = read("Hooks/HG999SystemStatusBar.xm")
+prefs = read("Sources/HG999FullscreenSetting.m")
+page = read("Hooks/HG999SettingsPage.xm")
+header = read("Headers/HG999NativeInterfaces.h")
+private = read("Headers/HG999Private.h")
+config = read("Sources/HG999Config.m")
 checks = {
     "feature is a separately compiled module": bool(source) and "$(wildcard Hooks/*.xm Sources/*.m)" in read("Makefile"),
-    "default is strict false, independent of fullscreen": all(x in body(prefs, "BOOL axs_hg999_isSystemStatusBarHidden(void)") for x in (
-        "axs_hg999_hideSystemStatusBarKey", "defaultValue:@NO", "isKindOfClass:NSNumber.class")) and
-        'static NSString * const axs_hg999_hideSystemStatusBarKey = @"hide_system_status_bar";' in prefs and
-        "legacy" not in body(prefs, "BOOL axs_hg999_isSystemStatusBarHidden(void)"),
-    "setter uses success-gated existing preference writer": "return axs_hg999_writeBooleanPreference(axs_hg999_hideSystemStatusBarKey, hidden);" in prefs and
-        body(prefs, "static BOOL axs_hg999_writeBooleanPreference").find("return NO;") < body(prefs, "static BOOL axs_hg999_writeBooleanPreference").find("axs_hg999_reload"),
-    "master switch and option are the only predicate inputs": all(x in body(source, "static BOOL axs_hg999_shouldHideSystemStatusBar") for x in (
-        "axs_hg999_systemStatusBarShouldHide(", "axs_hg999_isEnabled]", "axs_hg999_isSystemStatusBarHidden()")) and
+    "default is strict false, independent of fullscreen": all(x in body(prefs, "BOOL hg999_isSystemStatusBarHidden(void)") for x in (
+        "hg999_hideSystemStatusBarKey", "defaultValue:@NO", "isKindOfClass:NSNumber.class")) and
+        'static NSString * const hg999_hideSystemStatusBarKey = @"hide_system_status_bar";' in prefs and
+        "legacy" not in body(prefs, "BOOL hg999_isSystemStatusBarHidden(void)"),
+    "setter uses success-gated existing preference writer": "return hg999_writeBooleanPreference(hg999_hideSystemStatusBarKey, hidden);" in prefs and
+        body(prefs, "static BOOL hg999_writeBooleanPreference").find("return NO;") < body(prefs, "static BOOL hg999_writeBooleanPreference").find("hg999_reload"),
+    "master switch and option are the only predicate inputs": all(x in body(source, "static BOOL hg999_shouldHideSystemStatusBar") for x in (
+        "hg999_systemStatusBarShouldHide(", "hg999_isEnabled]", "hg999_isSystemStatusBarHidden()")) and
         not re.search(r"isVideoFullscreen|TabBarBackground|LiveFilter|DynamicIsland", source),
     "UI eighth row preserves previous seven and rounded card": all(x in page for x in (
-        "AxsHG999DynamicIslandOptionRow = 5", "AxsHG999WelfarePendantOptionRow = 6", "AxsHG999SystemStatusBarOptionRow = 7",
-        "AxsHG999BooleanOptionCount = AxsHG999SystemStatusBarOptionRow + 1", "indexPath.row == AxsHG999BooleanOptionCount - 1",
-        'cell.textLabel.text = @"隐藏系统状态栏";', "axs_hg999_setSystemStatusBarHidden(sender.isOn)",
-        "[toggle setOn:axs_hg999_isSystemStatusBarHidden() animated:NO]")),
-    "failed write restores actual preference": "? axs_hg999_isSystemStatusBarHidden() : !sender.isOn" in body(page, "- (void)settingSwitchChanged:"),
+        "HG999DynamicIslandOptionRow = 5", "HG999WelfarePendantOptionRow = 6", "HG999SystemStatusBarOptionRow = 7",
+        "HG999BooleanOptionCount = HG999SystemStatusBarOptionRow + 1", "indexPath.row == HG999BooleanOptionCount - 1",
+        'cell.textLabel.text = @"隐藏系统状态栏";', "hg999_setSystemStatusBarHidden(sender.isOn)",
+        "[toggle setOn:hg999_isSystemStatusBarHidden() animated:NO]")),
+    "failed write restores actual preference": "? hg999_isSystemStatusBarHidden() : !sender.isOn" in body(page, "- (void)settingSwitchChanged:"),
     "UI has no unnecessary default-off subtitle": "默认关闭" not in page,
-    "external changes and master changes refresh on main": "axs_hg999_refreshSystemStatusBar();" in body(config, "- (void)axs_hg999_reload") and
-        "dispatch_async(dispatch_get_main_queue()" in body(config, "- (void)axs_hg999_reload"),
+    "external changes and master changes refresh on main": "hg999_refreshSystemStatusBar();" in body(config, "- (void)hg999_reload") and
+        "dispatch_async(dispatch_get_main_queue()" in body(config, "- (void)hg999_reload"),
     "only mounted weakly held navigation containers are refreshed": all(x in source for x in (
         "[NSHashTable weakObjectsHashTable]", "controller.viewIfLoaded.window", "[controller setNeedsStatusBarAppearanceUpdate]",
         "if (NSThread.isMainThread) refresh();", "dispatch_async(dispatch_get_main_queue(), refresh)")),
-    "refresh captures no stale visibility value": "shouldHideSystemStatusBar" not in body(source, "void axs_hg999_refreshSystemStatusBar(void)"),
+    "refresh captures no stale visibility value": "shouldHideSystemStatusBar" not in body(source, "void hg999_refreshSystemStatusBar(void)"),
     "no global hook, view hiding, layout mutation or delayed polling": not re.search(
         r"%hook (?:UIViewController|UINavigationController|UIApplication|UIWindow|UIStatusBar)|setStatusBarHidden|setHidden:|setAlpha:|setFrame:|setBounds:|safeAreaInsets\s*=|additionalSafeAreaInsets\s*=|dispatch_after|NSTimer|objc_getClassList", source),
     "bundle and controller-based guard fail safely": all(x in source for x in (
         '@"com.phoenix.video"', '@"UIViewControllerBasedStatusBarAppearance"', "BOOL controllerBased = !based ||", "&& controllerBased)",
         "class_getSuperclass(mainNavigation) == UINavigationController.class", "class_getSuperclass(modalNavigation) == UINavigationController.class")),
     "central declarations and original background API preserved": all(x in private for x in (
-        "BOOL axs_hg999_isSystemStatusBarHidden(void);", "BOOL axs_hg999_setSystemStatusBarHidden(BOOL hidden);",
-        "void axs_hg999_refreshSystemStatusBar(void);", "void axs_hg999_refreshVideoTabBarAppearance(void);")),
+        "BOOL hg999_isSystemStatusBarHidden(void);", "BOOL hg999_setSystemStatusBarHidden(BOOL hidden);",
+        "void hg999_refreshSystemStatusBar(void);", "void hg999_refreshVideoTabBarAppearance(void);")),
     "CI exercises this exact test before packaging": "python3 Tests/check_system_status_bar.py" in read(".github/workflows/build.yml"),
 }
 
@@ -69,8 +69,8 @@ checks["only two verified disjoint native navigation classes"] = {n for n, b in 
 all_hooks = "\n".join(p.read_text() for p in (ROOT / "Hooks").glob("*.xm"))
 for name, hook in hooks:
     checks[name + " unique registration and UIKit inheritance"] = all_hooks.count("%hook " + name + "\n") == 1 and ("@interface " + name + " : UINavigationController") in header
-    checks[name + " suppression owns result, not child delegation"] = body(hook, "- (BOOL)prefersStatusBarHidden").strip() == "if (axs_hg999_shouldHideSystemStatusBar(self)) return YES;\n    return %orig;" and body(hook, "- (UIViewController *)childViewControllerForStatusBarHidden").strip() == "if (axs_hg999_shouldHideSystemStatusBar(self)) return nil;\n    return %orig;"
-    checks[name + " registers on actual query without lifecycle dependence"] = "viewDidAppear" not in hook and "[axs_hg999_statusBarContainers addObject:controller];" in body(source, "static BOOL axs_hg999_shouldHideSystemStatusBar") and "setNeedsStatusBarAppearanceUpdate" not in body(source, "static BOOL axs_hg999_shouldHideSystemStatusBar")
+    checks[name + " suppression owns result, not child delegation"] = body(hook, "- (BOOL)prefersStatusBarHidden").strip() == "if (hg999_shouldHideSystemStatusBar(self)) return YES;\n    return %orig;" and body(hook, "- (UIViewController *)childViewControllerForStatusBarHidden").strip() == "if (hg999_shouldHideSystemStatusBar(self)) return nil;\n    return %orig;"
+    checks[name + " registers on actual query without lifecycle dependence"] = "viewDidAppear" not in hook and "[hg999_statusBarContainers addObject:controller];" in body(source, "static BOOL hg999_shouldHideSystemStatusBar") and "setNeedsStatusBarAppearanceUpdate" not in body(source, "static BOOL hg999_shouldHideSystemStatusBar")
 
 for name, ok in checks.items():
     print(("PASS" if ok else "FAIL"), name)
@@ -78,13 +78,13 @@ assert all(checks.values()), "status bar source contract failed"
 
 program = r'''
 #include <assert.h>
-#include "AxsHG999SystemStatusBarPolicy.h"
+#include "HG999SystemStatusBarPolicy.h"
 int main(void) {
     int samples = 0;
     for (int master = 0; master != 2; ++master)
     for (int option = 0; option != 2; ++option)
     for (int native = 0; native != 2; ++native) {
-        bool requested = axs_hg999_systemStatusBarShouldHide(master, option);
+        bool requested = hg999_systemStatusBarShouldHide(master, option);
         bool actual = requested ? true : native;
         assert(requested == (master && option));
         assert(actual == ((master && option) || native));
@@ -93,11 +93,11 @@ int main(void) {
     // 在 A 上启用，移至 B 后关闭；以当前原生状态为准，而非 A 的旧状态。
     for (int oldNative = 0; oldNative != 2; ++oldNative)
     for (int newNative = 0; newNative != 2; ++newNative) {
-        assert(axs_hg999_systemStatusBarShouldHide(true, true));
-        bool request = axs_hg999_systemStatusBarShouldHide(true, false);
+        assert(hg999_systemStatusBarShouldHide(true, true));
+        bool request = hg999_systemStatusBarShouldHide(true, false);
         assert((request ? true : newNative) == newNative);
-        assert(!axs_hg999_systemStatusBarShouldHide(false, true));
-        assert(axs_hg999_systemStatusBarShouldHide(true, true));
+        assert(!hg999_systemStatusBarShouldHide(false, true));
+        assert(hg999_systemStatusBarShouldHide(true, true));
         ++samples;
     }
     assert(samples == 12);

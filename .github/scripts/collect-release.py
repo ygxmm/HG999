@@ -19,7 +19,9 @@ import sys
 import tarfile
 import tempfile
 
-PACKAGE = "com.axs.hg999"
+PACKAGE = "com.ygxmm.hg999"
+LEGACY_PACKAGE = "com.axs.hg999"
+DISPLAY_NAME = "HG999"
 BASE = "Library/MobileSubstrate/DynamicLibraries"
 SCHEMES = {
     "rootful": ("iphoneos-arm", BASE),
@@ -122,10 +124,10 @@ def inspect_imports(data, variant):
 
 def inspect_deb(deb, variant, version):
     arch, directory = SCHEMES[variant]
-    metadata = {field: command("dpkg-deb", "--field", deb, field)
-                for field in ("Package", "Version", "Architecture", "Author", "Maintainer")}
-    expected = {"Package": PACKAGE, "Version": version, "Architecture": arch,
-                "Author": CREDIT, "Maintainer": CREDIT}
+    expected = {"Package": PACKAGE, "Name": DISPLAY_NAME, "Version": version, "Architecture": arch,
+                "Author": CREDIT, "Maintainer": CREDIT,
+                "Conflicts": LEGACY_PACKAGE, "Replaces": LEGACY_PACKAGE}
+    metadata = {field: command("dpkg-deb", "--field", deb, field) for field in expected}
     require(metadata == expected, "unexpected DEB metadata: " + repr(metadata))
     payload = subprocess.check_output(["dpkg-deb", "--fsys-tarfile", str(deb)])
     regular = {}
@@ -140,15 +142,16 @@ def inspect_deb(deb, variant, version):
             require(member.isdir() or member.isfile(), "unexpected link/special file: " + name)
             if member.isfile():
                 regular[name] = archive.extractfile(member).read()
-    dylib_path = directory + "/AxsHG999.dylib"
-    plist_path = directory + "/AxsHG999.plist"
+    dylib_path = directory + "/HG999.dylib"
+    plist_path = directory + "/HG999.plist"
     injectables = {name for name in regular if name.endswith((".dylib", ".plist"))}
     require(injectables == {dylib_path, plist_path}, "incorrect/additional dylib or plist paths: " + repr(injectables))
     require(plistlib.loads(regular[plist_path]) == FILTER, "injection filter must target only com.phoenix.video")
     dylib = regular[dylib_path]
     imports = inspect_imports(dylib, variant)
-    facts = {"package": PACKAGE, "version": version, "architecture": arch,
+    facts = {"package": PACKAGE, "name": metadata["Name"], "version": version, "architecture": arch,
              "author": metadata["Author"], "maintainer": metadata["Maintainer"],
+             "conflicts": metadata["Conflicts"], "replaces": metadata["Replaces"],
              "install_directory": directory, "dylib_path": dylib_path, "plist_path": plist_path,
              "filter": FILTER, "mach_o_architectures": sorted(imports), "dylib_imports": imports,
              "dylib_sha256": digest(dylib), "plist_sha256": digest(regular[plist_path])}
@@ -194,7 +197,7 @@ def collect(args):
     facts, dylib = inspect_deb(packages[0], args.variant, args.version)
     evidence = toolchain_evidence(args.theos)
     with tempfile.TemporaryDirectory(prefix="hg999-lipo-") as work:
-        binary = Path(work) / "AxsHG999.dylib"
+        binary = Path(work) / "HG999.dylib"
         binary.write_bytes(dylib)
         arches = command("xcrun", "lipo", "-archs", binary).split()
         require(sorted(arches) == ["arm64", "arm64e"], "native lipo architecture mismatch")
@@ -204,7 +207,7 @@ def collect(args):
     shutil.copyfile(packages[0], args.output / filename)
     if args.variant == "rootful":
         # 原样保留包内载荷字节；不重签、不用 lipo 裁剪，也不从 .theos/obj 复制。
-        (args.output / "AxsHG999.dylib").write_bytes(dylib)
+        (args.output / "HG999.dylib").write_bytes(dylib)
     report = {"schema_version": 1, "variant": args.variant, "source_sha": args.source_sha,
               **facts, "native_lipo_architectures": sorted(arches), "toolchain": evidence,
               "assets_sha256": asset_hashes(args.output)}
@@ -227,7 +230,7 @@ def verify_all(args):
         deb_name = "{}_{}_{}.deb".format(PACKAGE, args.version, arch)
         expected = {deb_name, report_name, "SHA256SUMS"}
         if variant == "rootful":
-            expected.add("AxsHG999.dylib")
+            expected.add("HG999.dylib")
         require({p.name for p in directory.iterdir()} == expected, "unexpected/missing assets in " + variant)
         require(all(p.is_file() and not p.is_symlink() for p in directory.iterdir()), "assets must be regular files")
         require(report["assets_sha256"] == asset_hashes(directory), "asset hashes differ from manifest")
@@ -238,7 +241,7 @@ def verify_all(args):
         require(all(report.get(k) == v for k, v in facts.items()), "DEB facts differ from manifest")
         require(report["native_lipo_architectures"] == ["arm64", "arm64e"], "missing native lipo evidence")
         if variant == "rootful":
-            require((directory / "AxsHG999.dylib").read_bytes() == dylib,
+            require((directory / "HG999.dylib").read_bytes() == dylib,
                     "standalone rootful dylib is not byte-identical to its DEB payload")
         toolchain = report["toolchain"]
         require(toolchain["sdk_version"] == "16.5" and toolchain["xcode"].splitlines()[0] == "Xcode 16.4",

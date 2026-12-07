@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
-#include "AxsHG999HomeElementPolicy.h"
+#include "HG999HomeElementPolicy.h"
 
 int main(int argc, char **argv) {
     const bool emit = argc == 2 && strcmp(argv[1], "--emit-tables") == 0;
@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
     for (int home = 0; home <= 1; ++home)
     for (int recognized = 0; recognized <= 1; ++recognized) {
         const bool expected = native && !(configured && home && recognized);
-        const bool actual = axs_hg999_homeElementShouldDisplay(native, configured, home, recognized);
+        const bool actual = hg999_homeElementShouldDisplay(native, configured, home, recognized);
         assert(actual == expected);
         /* 原生关态不能被插件恢复为开；未知项、非首页与开关关态必须透传。 */
         assert(native || !actual);
@@ -30,11 +30,11 @@ int main(int argc, char **argv) {
     for (int native = 0; native <= 1; ++native)
     for (int home = 0; home <= 1; ++home)
     for (int recognized = 0; recognized <= 1; ++recognized) {
-        assert(axs_hg999_homeElementShouldDisplay(native, master && author, home, true)
+        assert(hg999_homeElementShouldDisplay(native, master && author, home, true)
                == (bool)(native && !(master && author && home)));
-        assert(axs_hg999_homeElementShouldDisplay(native, master && rank, home, recognized)
+        assert(hg999_homeElementShouldDisplay(native, master && rank, home, recognized)
                == (bool)(native && !(master && rank && home && recognized)));
-        assert(axs_hg999_homeElementShouldDisplay(native, master && series, home, true)
+        assert(hg999_homeElementShouldDisplay(native, master && series, home, true)
                == (bool)(native && !(master && series && home)));
         ++setting_cases;
     }
@@ -43,59 +43,59 @@ int main(int argc, char **argv) {
     const long long datas[] = {LLONG_MIN, -1, 0, 1, 2, LLONG_MAX};
     for (unsigned i = 0; i < sizeof(recs) / sizeof(recs[0]); ++i)
     for (unsigned j = 0; j < sizeof(datas) / sizeof(datas[0]); ++j)
-    for (int route = AxsHG999HomeReasonOther; route <= AxsHG999HomeReasonNoRoute; ++route)
+    for (int route = HG999HomeReasonOther; route <= HG999HomeReasonNoRoute; ++route)
     for (int rank = 0; rank <= 1; ++rank)
     for (int ads = 0; ads <= 1; ++ads)
     for (int series = 0; series <= 1; ++series) {
-        const bool actual = axs_hg999_homeReasonMatchesEnabledFilter(recs[i], datas[j], route, rank, ads, series);
+        const bool actual = hg999_homeReasonMatchesEnabledFilter(recs[i], datas[j], route, rank, ads, series);
         bool expected = false;
         if (datas[j] == 1) {
-            if (recs[i] == 9 && route == AxsHG999HomeReasonRank) expected = rank;
-            if (recs[i] == 53 && route == AxsHG999HomeReasonCircle) expected = ads;
-            if (recs[i] == 15 && route == AxsHG999HomeReasonNoRoute) expected = series;
+            if (recs[i] == 9 && route == HG999HomeReasonRank) expected = rank;
+            if (recs[i] == 53 && route == HG999HomeReasonCircle) expected = ads;
+            if (recs[i] == 15 && route == HG999HomeReasonNoRoute) expected = series;
         }
         assert(actual == expected);
         if (emit) printf("REASON %d %lld %d %d %d %d %d\n", recs[i], datas[j], route, rank, ads, series, actual);
         ++rank_cases;
     }
     /* 现场收藏月榜：分类无 videoId，与当前卡片的 primary reason 为同一对象。 */
-    const bool monthly = axs_hg999_homeReasonMatchesEnabledFilter(9, 1, AxsHG999HomeReasonRank, true, false, false);
-    assert(monthly && axs_hg999_homeReasonBelongsToCard(false, false, true));
-    assert(!axs_hg999_homeElementShouldDisplay(true, true, true,
-        monthly && axs_hg999_homeReasonBelongsToCard(false, false, true)));
+    const bool monthly = hg999_homeReasonMatchesEnabledFilter(9, 1, HG999HomeReasonRank, true, false, false);
+    assert(monthly && hg999_homeReasonBelongsToCard(false, false, true));
+    assert(!hg999_homeElementShouldDisplay(true, true, true,
+        monthly && hg999_homeReasonBelongsToCard(false, false, true)));
     /* 回收后还挂着前一张卡的 reason，即使类型和路由相同也必须透传。 */
-    assert(!axs_hg999_homeReasonBelongsToCard(false, false, false));
-    assert(!axs_hg999_homeReasonBelongsToCard(true, false, true));
-    assert(axs_hg999_homeReasonBelongsToCard(true, true, false));
-    assert(axs_hg999_homeElementShouldDisplay(true, true, true,
-        axs_hg999_homeReasonMatchesEnabledFilter(8, 1, AxsHG999HomeReasonRank, true, true, true)));
-    const bool circle = axs_hg999_homeReasonMatchesEnabledFilter(53, 1, AxsHG999HomeReasonCircle, false, true, false);
-    assert(circle && axs_hg999_homeReasonBelongsToCard(true, true, false));
-    assert(!axs_hg999_homeElementShouldDisplay(true, true, true, circle));
-    assert(axs_hg999_homeElementShouldDisplay(true, true, true,
-        circle && axs_hg999_homeReasonBelongsToCard(true, false, false)));
-    assert(axs_hg999_homeElementShouldDisplay(true, false, true, monthly));
-    assert(axs_hg999_homeElementShouldDisplay(true, true, false, monthly));
+    assert(!hg999_homeReasonBelongsToCard(false, false, false));
+    assert(!hg999_homeReasonBelongsToCard(true, false, true));
+    assert(hg999_homeReasonBelongsToCard(true, true, false));
+    assert(hg999_homeElementShouldDisplay(true, true, true,
+        hg999_homeReasonMatchesEnabledFilter(8, 1, HG999HomeReasonRank, true, true, true)));
+    const bool circle = hg999_homeReasonMatchesEnabledFilter(53, 1, HG999HomeReasonCircle, false, true, false);
+    assert(circle && hg999_homeReasonBelongsToCard(true, true, false));
+    assert(!hg999_homeElementShouldDisplay(true, true, true, circle));
+    assert(hg999_homeElementShouldDisplay(true, true, true,
+        circle && hg999_homeReasonBelongsToCard(true, false, false)));
+    assert(hg999_homeElementShouldDisplay(true, false, true, monthly));
+    assert(hg999_homeElementShouldDisplay(true, true, false, monthly));
 
     /* 现场系列剧没有 schema、contentSchema 或 videoId。 */
-    const bool series = axs_hg999_homeReasonMatchesEnabledFilter(15, 1, AxsHG999HomeReasonNoRoute, false, false, true);
-    assert(series && axs_hg999_homeReasonBelongsToCard(false, false, true));
-    assert(!axs_hg999_homeElementShouldDisplay(true, true, true, series));
-    assert(axs_hg999_homeElementShouldDisplay(true, true, false, series));
+    const bool series = hg999_homeReasonMatchesEnabledFilter(15, 1, HG999HomeReasonNoRoute, false, false, true);
+    assert(series && hg999_homeReasonBelongsToCard(false, false, true));
+    assert(!hg999_homeElementShouldDisplay(true, true, true, series));
+    assert(hg999_homeElementShouldDisplay(true, true, false, series));
 
     unsigned restoration_cases = 0;
     for (unsigned long pending = 0; pending <= 3; ++pending)
     for (unsigned long ready = 0; ready <= 3; ++ready) {
-        const unsigned long actual = axs_hg999_homePendingAfterRefreshBegins(pending, ready);
+        const unsigned long actual = hg999_homePendingAfterRefreshBegins(pending, ready);
         assert(actual == (pending & ~ready));
         assert((actual & ~ready) == (pending & ~ready));
         ++restoration_cases;
     }
     /* 作者声明先刷新，另一条未就绪时保留其恢复位。 */
     unsigned long pending = 3;
-    pending = axs_hg999_homePendingAfterRefreshBegins(pending, 1);
+    pending = hg999_homePendingAfterRefreshBegins(pending, 1);
     assert(pending == 2);
-    pending = axs_hg999_homePendingAfterRefreshBegins(pending, 2);
+    pending = hg999_homePendingAfterRefreshBegins(pending, 2);
     pending |= 2; /* 原生刷新期间再次否决，保留新记账。 */
     assert(pending == 2);
     printf("PASS production C: %u visibility, %u independent/master, %u recommendation filter combinations, %u restoration cases\n",

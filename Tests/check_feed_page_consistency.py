@@ -5,8 +5,8 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-source = (root / "Hooks/AxsHG999FullscreenLayout.xm").read_text()
-native = (root / "Headers/AxsHG999NativeInterfaces.h").read_text()
+source = (root / "Hooks/HG999FullscreenLayout.xm").read_text()
+native = (root / "Headers/HG999NativeInterfaces.h").read_text()
 workflow = (root / ".github/workflows/build.yml").read_text()
 
 def body(marker):
@@ -22,13 +22,13 @@ def body(marker):
     return ""
 
 hook = source.partition("%hook FQVShortVideoListVCUIComponent\n")[2].partition("%end")[0]
-viewport = body("static void axs_hg999_updateVideoListViewport(")
-anchor = body("static void axs_hg999_reanchorViewportModel(")
-ui = body("static FQVShortVideoListVCUIComponent *axs_hg999_uiComponentForList(")
+viewport = body("static void hg999_updateVideoListViewport(")
+anchor = body("static void hg999_reanchorViewportModel(")
+ui = body("static FQVShortVideoListVCUIComponent *hg999_uiComponentForList(")
 checks = {
     "页高在原生 UI context 唯一 getter 收口": all(t in hook for t in (
-        "- (CGSize)videoSize", "%orig", "axs_hg999_feedPageHeight(",
-        "axs_hg999_uiComponentForList(listController) != self")),
+        "- (CGSize)videoSize", "%orig", "hg999_feedPageHeight(",
+        "hg999_uiComponentForList(listController) != self")),
     "原生素材尺寸缓存不写入且旧 Section size Hook 已删除": (
         "%hook FQVShortVideoSectionController\n" not in source
         and "originalSize.height = fullScreenSize.height" not in source
@@ -36,16 +36,16 @@ checks = {
         and "setLandscapeVideoSize:" not in source),
     "只接管明确选中首页及绑定同一 listPlayer 的 UI context": all(t in ui + hook for t in (
         "player.uiComponent", "component.listVCContext == player", "player.uiContext == component",
-        "component.viewController == controller", "axs_hg999_homePortraitFeedController()",
-        "axs_hg999_findActiveHomeFeedListController(feedController)")),
+        "component.viewController == controller", "hg999_homePortraitFeedController()",
+        "hg999_findActiveHomeFeedListController(feedController)")),
     "frame 和原生分页共用生产页高策略及同一原生输入": (
-        "axs_hg999_feedPageHeight(" in viewport
+        "hg999_feedPageHeight(" in viewport
         and "nativeSize.width, nativeSize.height, boundsSize.width, boundsSize.height" in viewport),
     "全屏原高从未改写的 portraitVideoSize 读取": "portraitVideoSize" in viewport,
     "尺寸变更重锚仅同步按当前模型而非旧 indexPath": (
-        "axs_hg999_reanchorViewportModel(" in viewport
+        "hg999_reanchorViewportModel(" in viewport
         and "dispatch_async" not in viewport
-        and "axs_hg999_currentVideoIndexPath" not in source
+        and "hg999_currentVideoIndexPath" not in source
         and "modelAtResize" in viewport),
     "重锚拒绝换数据、更新中、换集合及手势期间的旧模型": all(t in anchor for t in (
         "player.currentVideoDataModel != model", "adapter.isInUpdateBlock", "collection.dataSource != adapter",
@@ -65,17 +65,17 @@ for name, passed in checks.items():
 if not all(checks.values()):
     raise SystemExit(1)
 
-material_policy = body("static BOOL axs_hg999_videoSizeIsPortrait(")
+material_policy = body("static BOOL hg999_videoSizeIsPortrait(")
 c = r'''
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
-#include "AxsHG999FeedPagePolicy.h"
+#include "HG999FeedPagePolicy.h"
 static int materialIsPortrait(double width, double height) { MATERIAL_POLICY }
 int main(void) {
     /* 运行时反例：旧原生提议值 8*762=6096，而第 7 项为 5964。 */
     assert(8.0 * 762.0 - 7.0 * 852.0 == 132.0);
-    double page = axs_hg999_feedPageHeight(1, 1, 393, 762, 393, 852);
+    double page = hg999_feedPageHeight(1, 1, 393, 762, 393, 852);
     assert(page == 852);
     for (int i = 0; i < 64; i++) {
         double original_item = page; /* 原生 section 使用 collection containerSize。 */
@@ -86,19 +86,19 @@ int main(void) {
     const double materials[3][2] = {{720, 1280}, {1280, 720}, {0, 0}};
     for (int material = 0; material < 3; material++) {
         assert(materialIsPortrait(materials[material][0], materials[material][1]) == (material == 0));
-        assert(axs_hg999_feedPageHeight(1, 1, 393, 762, 393, 852) == 852);
+        assert(hg999_feedPageHeight(1, 1, 393, 762, 393, 852) == 852);
     }
-    assert(axs_hg999_feedPageHeight(0, 1, 393, 762, 393, 852) == 762);
-    assert(axs_hg999_feedPageHeight(1, 0, 393, 762, 393, 852) == 762);
-    assert(axs_hg999_feedPageHeight(1, 1, 393, 0, 393, 852) == 0);
-    assert(axs_hg999_feedPageHeight(1, 1, 300, 762, 393, 852) == 762);
-    assert(axs_hg999_feedPageHeight(1, 1, 852, 393, 852, 393) == 393);
-    assert(axs_hg999_feedPageHeight(1, 1, 393, 900, 393, 852) == 900);
-    assert(axs_hg999_feedPageHeight(1, 1, 393, 762, 393, NAN) == 762);
-    assert(isnan(axs_hg999_feedPageHeight(1, 1, 393, NAN, 393, 852)));
-    assert(axs_hg999_feedPageHeight(1, 1, 393, 762, 393, 852) == 852);
-    assert(axs_hg999_feedPageHeight(0, 1, 393, 762, 393, 852) == 762);
-    assert(axs_hg999_feedPageHeight(1, 1, 393, 762, 393, 852) == 852);
+    assert(hg999_feedPageHeight(0, 1, 393, 762, 393, 852) == 762);
+    assert(hg999_feedPageHeight(1, 0, 393, 762, 393, 852) == 762);
+    assert(hg999_feedPageHeight(1, 1, 393, 0, 393, 852) == 0);
+    assert(hg999_feedPageHeight(1, 1, 300, 762, 393, 852) == 762);
+    assert(hg999_feedPageHeight(1, 1, 852, 393, 852, 393) == 393);
+    assert(hg999_feedPageHeight(1, 1, 393, 900, 393, 852) == 900);
+    assert(hg999_feedPageHeight(1, 1, 393, 762, 393, NAN) == 762);
+    assert(isnan(hg999_feedPageHeight(1, 1, 393, NAN, 393, 852)));
+    assert(hg999_feedPageHeight(1, 1, 393, 762, 393, 852) == 852);
+    assert(hg999_feedPageHeight(0, 1, 393, 762, 393, 852) == 762);
+    assert(hg999_feedPageHeight(1, 1, 393, 762, 393, 852) == 852);
     puts("PASS production C: 132pt counterexample, 64 native page targets, close/reopen, invalid/non-home/landscape");
 }
 '''.replace("MATERIAL_POLICY", material_policy)

@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-source = (root / "Hooks/AxsHG999FullscreenLayout.xm").read_text(encoding="utf-8")
+source = (root / "Hooks/HG999FullscreenLayout.xm").read_text(encoding="utf-8")
 failures = []
 
 
@@ -64,9 +64,9 @@ def functions_matching(predicate):
 
 def extract_action_enum():
     constants = (
-        "AxsHG999PlayerRenderActionIgnore",
-        "AxsHG999PlayerRenderActionRestore",
-        "AxsHG999PlayerRenderActionApply",
+        "HG999PlayerRenderActionIgnore",
+        "HG999PlayerRenderActionRestore",
+        "HG999PlayerRenderActionApply",
     )
     heads = re.finditer(
         r"\b(?:typedef\s+)?(?:NS_ENUM\s*\([^)]*\)|enum(?:\s+[A-Za-z_]\w*)?)\s*\{",
@@ -75,13 +75,13 @@ def extract_action_enum():
     for match in heads:
         body, _ = block_span(source, match.start())
         if body and all(item in body for item in constants):
-            return "typedef enum {" + body + "} AxsHG999PlayerRenderAction;"
+            return "typedef enum {" + body + "} HG999PlayerRenderAction;"
     return ""
 
 
 action_enum = extract_action_enum()
 action_pattern = (
-    r"static\s+AxsHG999PlayerRenderAction\s+axs_hg999_playerRenderAction\s*"
+    r"static\s+HG999PlayerRenderAction\s+hg999_playerRenderAction\s*"
     r"\(\s*BOOL\s+active\s*,\s*BOOL\s+bound\s*,\s*BOOL\s+applying\s*,"
     r"\s*BOOL\s+recycling\s*\)"
 )
@@ -93,7 +93,7 @@ if action_match:
         action_function = source[action_match.start():end]
 
 coordinator_pattern = (
-    r"static\s+void\s+axs_hg999_coordinateCellPlayerRender\s*"
+    r"static\s+void\s+hg999_coordinateCellPlayerRender\s*"
     r"\(\s*UIView\s*\*\s*cellView\s*,\s*BOOL\s+forceRestore\s*,"
     r"\s*BOOL\s+playerLayoutCompleted\s*\)"
 )
@@ -102,90 +102,90 @@ coordinator = body_for(coordinator_pattern)
 cell_hook = hook_body("FQVShortVideoPlayerCellView")
 player_hook = hook_body("FQVPlayer")
 cell_layout = body_for(r"-\s*\(\s*void\s*\)\s*layoutSubviews\s*\{", cell_hook)
-cell_reconcile = body_for(r"static\s+void\s+axs_hg999_reconcilePlayerCellLayout\s*\(")
+cell_reconcile = body_for(r"static\s+void\s+hg999_reconcilePlayerCellLayout\s*\(")
 player_layout = body_for(r"-\s*\(\s*void\s*\)\s*layoutSubviews\s*\{", player_hook)
 recycle = body_for(r"-\s*\(\s*void\s*\)\s*resetToRecycle\s*\{", cell_hook)
-active_list_helper = body_for(r"static\s+UIViewController\s*\*\s*axs_hg999_findActiveHomeFeedListController\s*\(")
-portrait_helper = body_for(r"static\s+BOOL\s+axs_hg999_videoModelIsPortrait\s*\(")
-video_size_helper = body_for(r"static\s+BOOL\s+axs_hg999_videoModelSize\s*\(")
-cell_active_helper = body_for(r"static\s+UIViewController\s*\*\s*axs_hg999_fullscreenHomeListForCell\s*\(")
+active_list_helper = body_for(r"static\s+UIViewController\s*\*\s*hg999_findActiveHomeFeedListController\s*\(")
+portrait_helper = body_for(r"static\s+BOOL\s+hg999_videoModelIsPortrait\s*\(")
+video_size_helper = body_for(r"static\s+BOOL\s+hg999_videoModelSize\s*\(")
+cell_active_helper = body_for(r"static\s+UIViewController\s*\*\s*hg999_fullscreenHomeListForCell\s*\(")
 page_hook = hook_body("FQVShortVideoListVCUIComponent")
 page_size = body_for(r"-\s*\(\s*CGSize\s*\)\s*videoSize\s*\{", page_hook)
-reanchor = body_for(r"static\s+void\s+axs_hg999_reanchorViewportModel\s*\(")
-refresh_feed = body_for(r"void\s+axs_hg999_refreshVideoFeedLayout\s*\(")
-refresh_visible_cells = functions.get("axs_hg999_refreshVisiblePlayerRenderCells", ("", ""))[0]
-reconcile_visible_cell = functions.get("axs_hg999_reconcileVisiblePlayerCell", ("", ""))[0]
+reanchor = body_for(r"static\s+void\s+hg999_reanchorViewportModel\s*\(")
+refresh_feed = body_for(r"void\s+hg999_refreshVideoFeedLayout\s*\(")
+refresh_visible_cells = functions.get("hg999_refreshVisiblePlayerRenderCells", ("", ""))[0]
+reconcile_visible_cell = functions.get("hg999_reconcileVisiblePlayerCell", ("", ""))[0]
 
 check("生产动作策略 enum 和函数存在", bool(action_enum) and bool(action_match),
       "未找到约定的生产策略及纯函数")
 check("唯一 cell/player 共用协调入口",
-      len(coordinator_matches) == 1 and "axs_hg999_reconcilePlayerCellLayout" in cell_layout
-      and "axs_hg999_coordinateCellPlayerRender" in cell_reconcile
-      and "axs_hg999_coordinateCellPlayerRender" in player_layout,
+      len(coordinator_matches) == 1 and "hg999_reconcilePlayerCellLayout" in cell_layout
+      and "hg999_coordinateCellPlayerRender" in cell_reconcile
+      and "hg999_coordinateCellPlayerRender" in player_layout,
       "协调入口须恰有一个定义，且两个事件均接入")
 check("唯一 FQVPlayer hook 在 %orig 后协调",
       len(re.findall(r"(?m)^%hook\s+FQVPlayer\s*$", source)) == 1
       and player_layout.find("%orig") >= 0
-      and player_layout.find("%orig") < player_layout.find("axs_hg999_coordinateCellPlayerRender(owner, NO, YES)")
-      and "axs_hg999_coordinateCellPlayerRender(owner, NO, YES)" in player_layout
+      and player_layout.find("%orig") < player_layout.find("hg999_coordinateCellPlayerRender(owner, NO, YES)")
+      and "hg999_coordinateCellPlayerRender(owner, NO, YES)" in player_layout
       and "if (!playerLayoutCompleted)" in source,
       "post-layout事件需在%orig之后进入共享协调，且禁止重复updatePlayerLayout" )
 check("cell hook 在 %orig 后使用同一入口",
       cell_layout.find("%orig") >= 0
-      and cell_layout.find("%orig") < cell_layout.find("axs_hg999_reconcilePlayerCellLayout((UIView *)self)")
-      and "axs_hg999_coordinateCellPlayerRender(cellView, NO, NO)" in cell_reconcile,
+      and cell_layout.find("%orig") < cell_layout.find("hg999_reconcilePlayerCellLayout((UIView *)self)")
+      and "hg999_coordinateCellPlayerRender(cellView, NO, NO)" in cell_reconcile,
       "cell layout 未复用晚布局协调入口")
 check("活动视频列表按当前 CategoryListContainer 选择，不取 DFS 第一个",
       all(x in active_list_helper for x in ("feed.containerView", "currentSelectedListViewController",
           "selected.childViewControllers", "if (match) return nil;", "isDescendantOfView:selectedView"))
-      and "axs_hg999_findCategoryListContainerView" not in source
-      and "axs_hg999_findHomeFeedListController" not in source,
+      and "hg999_findCategoryListContainerView" not in source
+      and "hg999_findHomeFeedListController" not in source,
       "两个缓存 list 并存时必须按容器当前选中子控制器定位")
 check("推荐页通过已选中容器的原生 getter 核对列表身份",
       all(x in active_list_helper for x in ('"SSVideoFeedContainerViewController"', 'host.listViewController',
           'list.parentViewController == host', '[list.viewIfLoaded isDescendantOfView:selectedView]'))
       and active_list_helper.index("host.listViewController") < active_list_helper.index("selected.childViewControllers"))
 check("竖屏方向从短视频 model 宽高和统一尺寸策略判定",
-      bool(portrait_helper) and "axs_hg999_videoModelSize(dataModel" in portrait_helper
+      bool(portrait_helper) and "hg999_videoModelSize(dataModel" in portrait_helper
       and bool(video_size_helper) and all(x in video_size_helper for x in ["videoInfo", "shortVideoModel", "videoWidth", "videoHeight"])
       and "height > width" in source and "width > 0.0" in source)
 check("分页页槽由原生 videoSize 与 collection 共享策略，不再按素材单独改 item",
-      bool(page_size) and "axs_hg999_feedPageHeight(" in page_size
-      and "axs_hg999_uiComponentForList(listController) != self" in page_size
+      bool(page_size) and "hg999_feedPageHeight(" in page_size
+      and "hg999_uiComponentForList(listController) != self" in page_size
       and "return originalSize;" in page_size
       and "%hook FQVShortVideoSectionController\n" not in source
       and "setPortraitVideoSize:" not in source and "setLandscapeVideoSize:" not in source)
 check("尺寸变更重锚同步核对同一模型和当前活动分类，不保留旧索引 block",
       bool(reanchor) and "player.currentVideoDataModel != model" in reanchor
-      and "axs_hg999_findActiveHomeFeedListController(feedController) != controller" in reanchor
+      and "hg999_findActiveHomeFeedListController(feedController) != controller" in reanchor
       and "[adapter objectAtSection:section] != model" in reanchor
       and "adapter.isInUpdateBlock" in reanchor
-      and "axs_hg999_currentVideoIndexPath" not in source)
+      and "hg999_currentVideoIndexPath" not in source)
 
 check("播放器 renderer 仍由竖屏门槛控制，不借横屏控件路径扩画面",
-      bool(cell_active_helper) and "axs_hg999_videoPlayerCellIsPortrait" not in cell_active_helper
-      and re.search(r"axs_hg999_fullscreenHomeListForCell\(cellView\)\s*&&\s*axs_hg999_videoPlayerCellIsPortrait\(cellView\)", coordinator)
-      and "axs_hg999_homeLandscapeControlHeight" not in coordinator
-      and "axs_hg999_videoModelSize" in source and "getVideoWidth" in source and "getVideoHeight" in source)
+      bool(cell_active_helper) and "hg999_videoPlayerCellIsPortrait" not in cell_active_helper
+      and re.search(r"hg999_fullscreenHomeListForCell\(cellView\)\s*&&\s*hg999_videoPlayerCellIsPortrait\(cellView\)", coordinator)
+      and "hg999_homeLandscapeControlHeight" not in coordinator
+      and "hg999_videoModelSize" in source and "getVideoWidth" in source and "getVideoHeight" in source)
 check("横屏或未知方向命中 restore 分支而非全屏 apply",
-      "if (action == AxsHG999PlayerRenderActionRestore)" in coordinator
-      and "axs_hg999_retirePlayerRenderBinding(binding, forceRestore);" in coordinator
-      and "axs_hg999_restorePlayerRenderGeometry(binding)" in source)
+      "if (action == HG999PlayerRenderActionRestore)" in coordinator
+      and "hg999_retirePlayerRenderBinding(binding, forceRestore);" in coordinator
+      and "hg999_restorePlayerRenderGeometry(binding)" in source)
 
 check("首页列表出现时先更新视口，再协调可见画面",
       bool(refresh_feed)
-      and refresh_feed.find("axs_hg999_updateVideoListViewport(listController)") >= 0
-      and refresh_feed.find("axs_hg999_updateVideoListViewport(listController)") < refresh_feed.find("axs_hg999_refreshVisiblePlayerRenderCells(listController)")
-      and "invalidateLayout" in refresh_feed and "axs_hg999_findActiveHomeFeedListController" in refresh_feed)
+      and refresh_feed.find("hg999_updateVideoListViewport(listController)") >= 0
+      and refresh_feed.find("hg999_updateVideoListViewport(listController)") < refresh_feed.find("hg999_refreshVisiblePlayerRenderCells(listController)")
+      and "invalidateLayout" in refresh_feed and "hg999_findActiveHomeFeedListController" in refresh_feed)
 check("回切只重新协调可见 collection cells",
       all(x in refresh_visible_cells for x in ("collectionView.visibleCells", "model.cellView",
-          "[cell isDescendantOfView:outer]", "cell.model == model", "axs_hg999_reconcilePlayerCellLayout(cell)"))
-      and "axs_hg999_reconcileVisiblePlayerCell(" not in source,
+          "[cell isDescendantOfView:outer]", "cell.model == model", "hg999_reconcilePlayerCellLayout(cell)"))
+      and "hg999_reconcileVisiblePlayerCell(" not in source,
       "只取真正的函数定义，而非前置声明；回切须从可见 cell 调到共享协调器")
 
 # 绑定接口保持 owner/player/media 弱归属；视图表面由 apply helper 延迟查询。
 binding_interfaces = re.findall(
-    r"@interface\s+[^\n]*AxsHG999PlayerRenderBinding[^\n]*\n([\s\S]*?)@end", source
+    r"@interface\s+[^\n]*HG999PlayerRenderBinding[^\n]*\n([\s\S]*?)@end", source
 )
 weak_binding = bool(binding_interfaces) and any(
     all(re.search(r"@property\s*\([^)]*\bweak\b[^)]*\)\s*[^;]*\b" + role + r"\w*\s*;", props)
@@ -199,8 +199,8 @@ bind_helpers = functions_matching(lambda n, b, f:
     "objc_setAssociatedObject" in b and all(f"binding.{x} =" in b
     for x in ("owner", "player", "mediaContainer")))
 surface_helpers = functions_matching(lambda n, b, f:
-    "axs_hg999_playerContainer(playerView)" in b and "axs_hg999_playerSurface(playerView)" in b
-    and "needsChange" in b and "AxsHG999PlayerRenderGeometry new" in b)
+    "hg999_playerContainer(playerView)" in b and "hg999_playerSurface(playerView)" in b
+    and "needsChange" in b and "HG999PlayerRenderGeometry new" in b)
 clear_helpers = functions_matching(lambda n, b, f:
     "objc_setAssociatedObject" in b and re.search(
         r"objc_setAssociatedObject\s*\([\s\S]*?,\s*nil\s*,\s*OBJC_ASSOCIATION_", b))
@@ -208,13 +208,13 @@ retire_helpers = functions_matching(lambda n, b, f:
     "@try" in b and "@finally" in b and "binding.recycling = YES" in b
     and "binding.applying = NO" in b)
 restore_helpers = functions_matching(lambda n, b, f:
-    "binding.geometry = nil" in b and "axs_hg999_originalPlayerRect" in b
+    "binding.geometry = nil" in b and "hg999_originalPlayerRect" in b
     and "state.baseline" in b and "state.applied" in b)
 restore_caches = functions_matching(lambda n, b, f:
     "binding.geometry = nil" in b
-    and "axs_hg999_playerRenderBinding(playerView) != binding" in b
-    and "axs_hg999_playerCacheSelectorsAvailable(playerView)" in b
-    and "axs_hg999_writePlayerCaches(" in b)
+    and "hg999_playerRenderBinding(playerView) != binding" in b
+    and "hg999_playerCacheSelectorsAvailable(playerView)" in b
+    and "hg999_writePlayerCaches(" in b)
 
 called_before = lambda callee, caller, next_callee: (
     callee in caller and next_callee in caller
@@ -237,13 +237,13 @@ check("无 hasApplied 前置且无变化时不建快照",
       bool(coordinator) and not any("hasApplied" in body for _, body, _ in bind_helpers)
       and bool(surface_helpers) and all(
           re.search(r"if\s*\(\s*!needsChange\s*&&\s*!state\s*\)\s*\{\s*return;\s*\}", body)
-          and body.find("!needsChange && !state") < body.find("AxsHG999PlayerRenderGeometry new")
+          and body.find("!needsChange && !state") < body.find("HG999PlayerRenderGeometry new")
           and body.find("binding.geometry = state") < body.rfind("if (!needsChange)")
           and ("hasApplied" not in body or body.find("hasApplied") > body.find("if (!needsChange)"))
           for _, body, _ in surface_helpers),
       "绑定应先安装；无快照时按几何差异决定是否建快照，renderer所有权检查只在布局后")
 
-restore_branch = coordinator[coordinator.find("AxsHG999PlayerRenderActionRestore"):]
+restore_branch = coordinator[coordinator.find("HG999PlayerRenderActionRestore"):]
 restore_calls = [name for name, _, _ in retire_helpers if name + "(" in restore_branch]
 check("apply/restore 均由 finally 闸保护",
       "@try" in coordinator and "@finally" in coordinator
@@ -254,8 +254,8 @@ check("apply/restore 均由 finally 闸保护",
       "需检查 apply 的 finally、restore 分支经 retire helper 到有条件恢复路径")
 
 check("回收期间阻断 native layout",
-      "axs_hg999_coordinateCellPlayerRender(cellView, YES, NO)" in recycle
-      and recycle.find("axs_hg999_coordinateCellPlayerRender(cellView, YES, NO)") < recycle.find("%orig")
+      "hg999_coordinateCellPlayerRender(cellView, YES, NO)" in recycle
+      and recycle.find("hg999_coordinateCellPlayerRender(cellView, YES, NO)") < recycle.find("%orig")
       and "@try" in recycle and "@finally" in recycle
       and bool(retire_helpers) and any("binding.recycling = YES" in b for _, b, _ in retire_helpers)
       and bool(clear_helpers) and any(name + "(" in recycle[recycle.find("%orig"):] for name, _, _ in clear_helpers),
@@ -265,8 +265,8 @@ check("回收期间阻断 native layout",
 check("旧播放器绑定失配时不驱动新 cell",
       all(token in player_layout for token in (
           "binding.player != playerView", "guard.applying || guard.recycling", "binding.recycling",
-          "axs_hg999_playerRenderBindingMatches(binding) ? binding.owner : nil",
-          "owner = axs_hg999_mountedEpisodeCellForPlayer(playerView)"))
+          "hg999_playerRenderBindingMatches(binding) ? binding.owner : nil",
+          "owner = hg999_mountedEpisodeCellForPlayer(playerView)"))
       and "binding.player == playerView" in coordinator and "binding.owner == cellView" in coordinator
       and "binding.mediaContainer == mediaContainer" in coordinator,
       "晚回调须经过弱归属身份校验，不能把旧播放器当成新绑定")
@@ -279,16 +279,16 @@ transfer_match = re.search(
 transfer_body = transfer_match.group(1) if transfer_match else ""
 check("只有活动且真实挂接的cell能接管现有player绑定",
       "if (active && validPair)" in transfer_body
-      and transfer_body.find("if (active && validPair)") < transfer_body.find("axs_hg999_retirePlayerRenderBinding(playerBinding, NO)"),
+      and transfer_body.find("if (active && validPair)") < transfer_body.find("hg999_retirePlayerRenderBinding(playerBinding, NO)"),
       "非活动旧cell不能解除或恢复新owner正在持有的player状态")
 
 check("owner释放或parent变化仍按player归属恢复cache，不回放旧view frame",
       bool(restore_caches) and all(
-          b.find("axs_hg999_playerRenderBinding(playerView) != binding") < b.find("axs_hg999_writePlayerCaches(")
-          and "axs_hg999_playerRenderBinding(owner) != binding" in b
-          and b.find("axs_hg999_playerRenderBinding(owner) != binding") > b.find("axs_hg999_writePlayerCaches(")
+          b.find("hg999_playerRenderBinding(playerView) != binding") < b.find("hg999_writePlayerCaches(")
+          and "hg999_playerRenderBinding(owner) != binding" in b
+          and b.find("hg999_playerRenderBinding(owner) != binding") > b.find("hg999_writePlayerCaches(")
           for _, b, _ in restore_caches)
-      and bool(retire_helpers) and any("if (ownsPlayer || (ownsCell && binding.geometry.surfaceOnly))" in b and "axs_hg999_restorePlayerRenderGeometry(binding)" in b for _, b, _ in retire_helpers),
+      and bool(retire_helpers) and any("if (ownsPlayer || (ownsCell && binding.geometry.surfaceOnly))" in b and "hg999_restorePlayerRenderGeometry(binding)" in b for _, b, _ in retire_helpers),
       "cache先按player关联独立恢复；owner失效/parent变化时禁止旧frame写回")
 
 lifecycle_region = "\n".join((coordinator, cell_layout, player_layout, recycle)) + "\n" + "\n".join(
@@ -309,21 +309,21 @@ int main(void) {
     for (int bound = 0; bound <= 1; ++bound)
     for (int applying = 0; applying <= 1; ++applying)
     for (int recycling = 0; recycling <= 1; ++recycling) {
-        AxsHG999PlayerRenderAction got = axs_hg999_playerRenderAction(
+        HG999PlayerRenderAction got = hg999_playerRenderAction(
             active, bound, applying, recycling);
-        AxsHG999PlayerRenderAction expected =
-            (applying || recycling) ? AxsHG999PlayerRenderActionIgnore :
-            ((active && bound) ? AxsHG999PlayerRenderActionApply :
-                                 AxsHG999PlayerRenderActionRestore);
+        HG999PlayerRenderAction expected =
+            (applying || recycling) ? HG999PlayerRenderActionIgnore :
+            ((active && bound) ? HG999PlayerRenderActionApply :
+                                 HG999PlayerRenderActionRestore);
         assert(got == expected);
     }
     // 一次布局周期：就绪前仍保留绑定；原生完成后可 apply；重入跳过；
     // 禁用/回收恢复；下一次新 owner 可重新 apply。
-    assert(axs_hg999_playerRenderAction(1,1,0,0)==AxsHG999PlayerRenderActionApply);
-    assert(axs_hg999_playerRenderAction(1,1,1,0)==AxsHG999PlayerRenderActionIgnore);
-    assert(axs_hg999_playerRenderAction(0,1,0,0)==AxsHG999PlayerRenderActionRestore);
-    assert(axs_hg999_playerRenderAction(1,1,0,1)==AxsHG999PlayerRenderActionIgnore);
-    assert(axs_hg999_playerRenderAction(1,1,0,0)==AxsHG999PlayerRenderActionApply);
+    assert(hg999_playerRenderAction(1,1,0,0)==HG999PlayerRenderActionApply);
+    assert(hg999_playerRenderAction(1,1,1,0)==HG999PlayerRenderActionIgnore);
+    assert(hg999_playerRenderAction(0,1,0,0)==HG999PlayerRenderActionRestore);
+    assert(hg999_playerRenderAction(1,1,0,1)==HG999PlayerRenderActionIgnore);
+    assert(hg999_playerRenderAction(1,1,0,0)==HG999PlayerRenderActionApply);
     return 0;
 }
 """

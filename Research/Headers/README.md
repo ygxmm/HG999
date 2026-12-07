@@ -6,4 +6,4 @@
 - SHA-256：`ee8825038304704e9cec23073a60cf34297ca3f8c4f891ca180c2480350bf6df`。
 - 广告插页识别以新版声明的 `FQVShortVideoListPageModel`、`SSShortVideoInsertModel`、`BDADShortVideoAdMaterielData` 为准。
 
-该归档仅作为研究输入，不整体加入 Theos 头文件搜索路径。HG999 在 `Headers/AxsHG999Private.h` 中只声明实际使用的私有接口。旧版 7.4.5 归档已移出本项目，不再用于实现或验收。
+该归档仅作为研究输入，不整体加入 Theos 头文件搜索路径。HG999 在 `Headers/HG999Private.h` 中只声明实际使用的私有接口。旧版 7.4.5 归档已移出本项目，不再用于实现或验收。

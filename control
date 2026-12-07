@@ -1,11 +1,12 @@
-Package: com.axs.hg999
+Package: com.ygxmm.hg999
 Name: HG999
 Version: 5.2.0
 Architecture: iphoneos-arm
 Description: 红果短剧插件
 Maintainer: ygxmm
 Author: ygxmm
-Section: Axs-Tweaks
+Section: Tweaks
 Depends: mobilesubstrate
-Icon: https://axs66.github.io/pro/icon/hg999.png
-Sileodepiction: https://axs66.github.io/pro/sileodepiction/hg999/js.json
+Conflicts: com.axs.hg999
+Replaces: com.axs.hg999
+Homepage: https://github.com/ygxmm/HG999

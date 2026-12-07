@@ -28,28 +28,28 @@ def body(text, pattern):
     return ""
 
 
-source = read("Hooks/AxsHG999HomeElements.xm")
-private = read("Headers/AxsHG999Private.h")
-settings = read("Sources/AxsHG999FullscreenSetting.m")
-layout = read("Hooks/AxsHG999FullscreenLayout.xm")
+source = read("Hooks/HG999HomeElements.xm")
+private = read("Headers/HG999Private.h")
+settings = read("Sources/HG999FullscreenSetting.m")
+layout = read("Hooks/HG999FullscreenLayout.xm")
 allhooks = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "Hooks").glob("*.xm"))
-bridge = body(layout, r"BOOL\s+axs_hg999_homeElementContextIsSelected\s*\([^;{}]*\)\s*\{")
-refresh = body(source, r"void\s+axs_hg999_refreshHomeElementVisibility\s*\([^;{}]*\)\s*\{")
+bridge = body(layout, r"BOOL\s+hg999_homeElementContextIsSelected\s*\([^;{}]*\)\s*\{")
+refresh = body(source, r"void\s+hg999_refreshHomeElementVisibility\s*\([^;{}]*\)\s*\{")
 functions = [body(source, re.escape(match.group(0))) for match in re.finditer(
-    r"^static\s+[^;{}]+?\baxs_hg999_\w+\s*\([^;{}]*\)\s*\{", source, re.M)]
+    r"^static\s+[^;{}]+?\bhg999_\w+\s*\([^;{}]*\)\s*\{", source, re.M)]
 resolvers = [item for item in functions if ".infoViewHandler" in item and ".decorationViewManager" in item]
 checks = {
     "production hook includes the tested C policy":
-        '#import "AxsHG999HomeElementPolicy.h"' in source,
+        '#import "HG999HomeElementPolicy.h"' in source,
     "selected-home bridge reuses existing list ownership, independently of fullscreen":
-        "axs_hg999_findActiveHomeFeedListController(" in bridge
-        and "axs_hg999_homePortraitFeedController()" in bridge
-        and "axs_hg999_listPlayerForController(" in bridge
+        "hg999_findActiveHomeFeedListController(" in bridge
+        and "hg999_homePortraitFeedController()" in bridge
+        and "hg999_listPlayerForController(" in bridge
         and "context ==" in bridge
         and "isVideoFullscreenEnabled" not in bridge and "isTabBarBackgroundTransparent" not in bridge,
     "bridge and refresh each have one centralized declaration":
-        private.count("BOOL axs_hg999_homeElementContextIsSelected(id context);") == 1
-        and private.count("void axs_hg999_refreshHomeElementVisibility(void);") == 1,
+        private.count("BOOL hg999_homeElementContextIsSelected(id context);") == 1
+        and private.count("void hg999_refreshHomeElementVisibility(void);") == 1,
     "owner resolution compares both handler and owner against current control/context/model": any(
         "listVCContext" in item and ".decorationViewManager" in item
         and all(len(re.findall(r"\." + field + r"\s*!=\s*\w+", item)) >= 2
@@ -65,7 +65,7 @@ checks = {
         and bool(re.search(r"\.model\s*!=\s*\w+\.videoDataModel", source))
         and len(re.findall(r"\.vcContext\s*!=\s*\w+\.vcContext", source)) >= 2,
     "recommendation recognition calls production policy with typed fields":
-        "axs_hg999_homeReasonMatchesEnabledFilter(model.recType, model.dataType" in source,
+        "hg999_homeReasonMatchesEnabledFilter(model.recType, model.dataType" in source,
     "rank route parses URL components with exact normalized scheme and host":
         "NSURLComponents" in source and "componentsWithString:" in source
         and ".scheme" in source and ".host" in source and "lowercaseString" in source
@@ -80,7 +80,7 @@ checks = {
         all(selector in source for selector in ("updateSubViews", "refreshRcmdReasonView",
                                                "requestCoordinatedLeftContainerLayoutRefresh")),
     "refresh exports one implementation and does not capture a stale model":
-        len(re.findall(r"^void\s+axs_hg999_refreshHomeElementVisibility\s*\([^;{}]*\)\s*\{", allhooks, re.M)) == 1
+        len(re.findall(r"^void\s+hg999_refreshHomeElementVisibility\s*\([^;{}]*\)\s*\{", allhooks, re.M)) == 1
         and not re.search(r"(?:videoDataModel|rcmdReasonModel|\bmodel\s*=)", refresh),
     "no direct element geometry, visibility, model mutation or view removal":
         bool(source) and not re.search(
@@ -89,18 +89,18 @@ checks = {
     "no broad UIView hook, text heuristic, timer or arbitrary runtime selector":
         bool(source) and not re.search(r"%hook\s+(?:UIView|UIViewController|UILabel)\b|dispatch_after|NSTimer|NSSelectorFromString|objc_msgSend", source),
 }
-for selector, setting in (("shouldAddAiUsageView", "axs_hg999_hideHomeAuthorDeclarationEnabled"),
-                          ("shouldDisplayRcmdReasonView", "axs_hg999_hideHomeRankBannerEnabled")):
+for selector, setting in (("shouldAddAiUsageView", "hg999_hideHomeAuthorDeclarationEnabled"),
+                          ("shouldDisplayRcmdReasonView", "hg999_hideHomeRankBannerEnabled")):
     pattern = r"^-\s*\(BOOL\)\s*" + selector + r"\s*\{"
     gate = body(source, pattern)
     native = re.search(r"\bBOOL\s+(\w+)\s*=\s*%orig\s*;", gate)
     checks[selector + " has exactly one gate and reads native first"] = (
         len(re.findall(pattern, allhooks, re.M)) == 1 and bool(native)
         and gate.count("%orig") == 1
-        and gate.find("%orig") < gate.find("axs_hg999_homeElementShouldDisplay("))
+        and gate.find("%orig") < gate.find("hg999_homeElementShouldDisplay("))
     checks[selector + " uses native-preserving policy and effective independent setting"] = (
-        bool(native) and bool(re.search(r"axs_hg999_homeElementShouldDisplay\s*\(\s*" + native.group(1) + r"\b", gate))
-        and setting + "()" in gate and "axs_hg999_homeElementContextIsSelected(" in gate)
+        bool(native) and bool(re.search(r"hg999_homeElementShouldDisplay\s*\(\s*" + native.group(1) + r"\b", gate))
+        and setting + "()" in gate and "hg999_homeElementContextIsSelected(" in gate)
     activation = (r"hideRank\s*\|\|\s*filterCircle\s*\|\|\s*hideSeries" if selector == "shouldDisplayRcmdReasonView"
                   else setting + r"\(\)")
     configured = re.search(r"\bBOOL\s+(\w+)\s*=\s*" + activation + r"\s*;", gate)
@@ -109,20 +109,20 @@ for selector, setting in (("shouldAddAiUsageView", "axs_hg999_hideHomeAuthorDecl
             r"if\s*\(\s*!" + native.group(1) + r"\s*\|\|\s*!" + configured.group(1)
             + r"\s*\)\s*return\s+" + native.group(1) + r"\s*;", gate)))
     effective = body(settings, r"BOOL\s+" + setting + r"\s*\([^;{}]*\)\s*\{")
-    checks[selector + " includes master switch"] = "axs_hg999_isEnabled]" in effective and "&&" in effective
+    checks[selector + " includes master switch"] = "hg999_isEnabled]" in effective and "&&" in effective
 
 # 作者声明对应按视频归属的管理器；各管理器共享当前首页列表上下文。
 author_gate = body(source, r"^-\s*\(BOOL\)\s*shouldAddAiUsageView\s*\{")
 checks["author gate scopes by home-list context, not only currently playing video"] = (
-    "axs_hg999_homeElementContextIsSelected(owner.vcContext)" in author_gate
+    "hg999_homeElementContextIsSelected(owner.vcContext)" in author_gate
     and not re.search(r"currentVideoDataModel|videoId|seriesId", author_gate))
 checks["toggle refresh iterates every weakly registered per-video owner"] = (
-    "for (SSShortVideoInsertDecorationViewManager *owner in axs_hg999_homeElementOwners().allObjects)" in refresh
-    and "axs_hg999_refreshHomeElementOwner(owner)" in refresh)
+    "for (SSShortVideoInsertDecorationViewManager *owner in hg999_homeElementOwners().allObjects)" in refresh
+    and "hg999_refreshHomeElementOwner(owner)" in refresh)
 
 # 按行为定位原生刷新逻辑，不强制要求私有 helper 名称。
 workers = []
-for match in re.finditer(r"(?:static\s+)?(?:void|BOOL)\s+(axs_hg999_\w+)\s*\([^;{}]*\)\s*\{", source):
+for match in re.finditer(r"(?:static\s+)?(?:void|BOOL)\s+(hg999_\w+)\s*\([^;{}]*\)\s*\{", source):
     worker = body(source, re.escape(match.group(0)))
     if "updateSubViews" in worker and "refreshRcmdReasonView" in worker:
         workers.append(worker)
@@ -140,33 +140,33 @@ checks["native refresh guard is released in finally and only old suppression tri
 for selector in ("setShortVideoDataModel", "didDisplay"):
     lifecycle = body(source, r"^-\s*\(void\)\s*" + selector + r"[^;{}]*\{")
     checks[selector + " source hook refreshes after native binding/display"] = (
-        lifecycle.count("%orig") == 1 and bool(re.search(r"%orig\s*;[\s\S]*axs_hg999_\w+\(self\)", lifecycle)))
+        lifecycle.count("%orig") == 1 and bool(re.search(r"%orig\s*;[\s\S]*hg999_\w+\(self\)", lifecycle)))
 checks["both new Python contracts are wired before native package build"] = all(
     0 <= read(".github/workflows/build.yml").find("run: python3 Tests/" + test)
     < read(".github/workflows/build.yml").find("- name: Build Package")
     for test in ("check_home_settings.py", "check_home_elements.py"))
 
-reason_model = body(source, r"static BOOL axs_hg999_homeReasonMatchesFilters\([^;{}]*\)\s*\{")
+reason_model = body(source, r"static BOOL hg999_homeReasonMatchesFilters\([^;{}]*\)\s*\{")
 checks["an ID-less badge must be the current card's native primary reason, by object identity"] = (
     "card.rcmdReasonModel == model" in reason_model and "currentVideoId.length == 0" in reason_model
-    and "axs_hg999_homeReasonBelongsToCard(" in reason_model
+    and "hg999_homeReasonBelongsToCard(" in reason_model
     and "[reasonVideoId isEqualToString:currentVideoId]" in reason_model
     and "self.rcmdReasonModel, owner.videoDataModel" in source)
 checks["pending restoration is consumed per ready element before native call, never globally cleared"] = any(
-    "&axs_hg999_homeSuppressedElementsKey, nil" not in worker
-    and worker.count("axs_hg999_homePendingAfterRefreshBegins(") == 2
-    and 0 <= worker.find("pending.unsignedIntegerValue, AxsHG999HomeAuthorBit") < worker.find("[below updateSubViews]")
-    and 0 <= worker.find("pending.unsignedIntegerValue, AxsHG999HomeReasonBit") < worker.find("[above refreshRcmdReasonView]")
+    "&hg999_homeSuppressedElementsKey, nil" not in worker
+    and worker.count("hg999_homePendingAfterRefreshBegins(") == 2
+    and 0 <= worker.find("pending.unsignedIntegerValue, HG999HomeAuthorBit") < worker.find("[below updateSubViews]")
+    and 0 <= worker.find("pending.unsignedIntegerValue, HG999HomeReasonBit") < worker.find("[above refreshRcmdReasonView]")
     for worker in workers)
 reason_gate = body(source, r"^-\s*\(BOOL\)\s*shouldDisplayRcmdReasonView\s*\{")
 checks["series banner uses the bound recommendation and its own switch"] = (
-    "axs_hg999_boundHomeReasonOwner(self)" in reason_gate
-    and "hideSeries = axs_hg999_hideHomeSeriesBannerEnabled()" in reason_gate
+    "hg999_boundHomeReasonOwner(self)" in reason_gate
+    and "hideSeries = hg999_hideHomeSeriesBannerEnabled()" in reason_gate
     and "schema.length == 0" in reason_model and "contentSchema.length == 0" in reason_model
-    and "AxsHG999HomeReasonNoRoute" in reason_model
+    and "HG999HomeReasonNoRoute" in reason_model
     and "hideRank, filterCircle, hideSeries" in reason_gate)
 checks["existing list appearance and disappearance forward into the same coalesced refresh"] = all(
-    "axs_hg999_refreshHomeElementVisibility();" in body(layout, r"^-\s*\(void\)\s*" + selector + r"[^;{}]*\{")
+    "hg999_refreshHomeElementVisibility();" in body(layout, r"^-\s*\(void\)\s*" + selector + r"[^;{}]*\{")
     for selector in ("viewDidAppear", "viewDidDisappear"))
 source_contract_names = set(checks)
 compiler = shutil.which("clang") or shutil.which("cc")

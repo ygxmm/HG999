@@ -6,8 +6,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "Sources/AxsHG999StartupMute.m"
-POLICY = ROOT / "Sources/AxsHG999StartupMutePolicy.h"
+SOURCE = ROOT / "Sources/HG999StartupMute.m"
+POLICY = ROOT / "Sources/HG999StartupMutePolicy.h"
 source = SOURCE.read_text(encoding="utf-8")
 policy = POLICY.read_text(encoding="utf-8")
 
@@ -52,8 +52,8 @@ for token in (
     "@selector(startObservingSystemVolumeAsync)",
     "MSHookMessageEx(managerClass, postSelector",
     "MSHookMessageEx(managerMetaclass, startSelector",
-    "axs_hg999_originalPostVolumeChanged",
-    "axs_hg999_originalStartObservingSystemVolumeAsync",
+    "hg999_originalPostVolumeChanged",
+    "hg999_originalStartObservingSystemVolumeAsync",
 ):
     if token not in source:
         fail(f"native FQVVolumeManager integration missing {token}")
@@ -61,21 +61,21 @@ if "SystemVolumeDidChange" in source or "AVSystemController_" in source:
     fail("legacy guessed private-notification observer remains")
 
 # 冷启动时两个开关各读取一次。动态门控允许立即关闭；释放后的进程状态不可因重新开启任一开关而重新触发静音。
-if "axs_hg999_isStartupMuteEnabled()" not in source:
+if "hg999_isStartupMuteEnabled()" not in source:
     fail("independent startup-mute preference is not wired")
-if "axs_hg999_mute_snapshot_enabled(" not in source or "axs_hg999_mute_should_be_active(" not in source:
+if "hg999_mute_snapshot_enabled(" not in source or "hg999_mute_should_be_active(" not in source:
     fail("dual-switch startup snapshot policy is not used")
-if "if (!masterEnabled || !featureEnabled) AxsHG999ReleaseStartupMute();" not in source:
+if "if (!masterEnabled || !featureEnabled) HG999ReleaseStartupMute();" not in source:
     fail("turning either setting off does not immediately release")
-if "static atomic_bool axs_hg999_released = false;" not in source:
+if "static atomic_bool hg999_released = false;" not in source:
     fail("release state is not initialized once per process")
-if "atomic_exchange(&axs_hg999_released, true)" not in source:
+if "atomic_exchange(&hg999_released, true)" not in source:
     fail("release entry is not idempotent")
-if re.search(r"atomic_(?:store|init)\s*\(\s*&axs_hg999_released", source):
+if re.search(r"atomic_(?:store|init)\s*\(\s*&hg999_released", source):
     fail("production code resets release state")
 
-kvo_start = body_after("static void axs_hg999_startKVOObservation(void)")
-if "if (!axs_hg999_startupMuteSnapshot) return;" not in kvo_start:
+kvo_start = body_after("static void hg999_startKVOObservation(void)")
+if "if (!hg999_startupMuteSnapshot) return;" not in kvo_start:
     fail("disabled cold-start snapshot still activates audio observation")
 if "AVAudioSessionRouteChangeNotification" not in source or "routeSignature" not in source:
     fail("KVO path does not guard route transitions")
@@ -90,15 +90,15 @@ if "AVFoundation" not in (ROOT / "Makefile").read_text(encoding="utf-8"):
 if re.search(r"\bset(?:System)?Volume\s*:|\boutputVolume\s*=", source):
     fail("startup mute writes system volume")
 
-volume_hook = body_after("static void axs_hg999_hookPostVolumeChanged(")
-if "axs_hg999_mute_native_volume_event_is_explicit" not in volume_hook or "AxsHG999ReleaseStartupMute();" not in volume_hook:
+volume_hook = body_after("static void hg999_hookPostVolumeChanged(")
+if "hg999_mute_native_volume_event_is_explicit" not in volume_hook or "HG999ReleaseStartupMute();" not in volume_hook:
     fail("native explicit +/- event does not reach shared idempotent release")
 
 # 编译 Objective-C 实现使用的精确可移植谓词。
 c_source = r'''#include <assert.h>
 #include <stdbool.h>
 #include <stdio.h>
-#include "AxsHG999StartupMutePolicy.h"
+#include "HG999StartupMutePolicy.h"
 static bool released;
 static unsigned notifications;
 static void release_once(void) {
@@ -107,20 +107,20 @@ static void release_once(void) {
     ++notifications;
 }
 static void native_event(bool explicit_change, bool active) {
-    if (axs_hg999_mute_native_volume_event_is_explicit(explicit_change, active)) release_once();
+    if (hg999_mute_native_volume_event_is_explicit(explicit_change, active)) release_once();
 }
 static void output_event(bool has_baseline, float previous, float current,
                          bool active, bool same_route) {
-    if (axs_hg999_mute_output_volume_changed(has_baseline, previous, current,
+    if (hg999_mute_output_volume_changed(has_baseline, previous, current,
                                              active, same_route)) release_once();
 }
 int main(void) {
-    bool snapshot = axs_hg999_mute_snapshot_enabled(true, true);
-    assert(snapshot && axs_hg999_mute_should_be_active(snapshot, false, true, true));
-    assert(!axs_hg999_mute_snapshot_enabled(false, true));
-    assert(!axs_hg999_mute_snapshot_enabled(true, false));
-    bool disabled_at_launch = axs_hg999_mute_snapshot_enabled(false, false);
-    assert(!axs_hg999_mute_should_be_active(disabled_at_launch, false, true, true));
+    bool snapshot = hg999_mute_snapshot_enabled(true, true);
+    assert(snapshot && hg999_mute_should_be_active(snapshot, false, true, true));
+    assert(!hg999_mute_snapshot_enabled(false, true));
+    assert(!hg999_mute_snapshot_enabled(true, false));
+    bool disabled_at_launch = hg999_mute_snapshot_enabled(false, false);
+    assert(!hg999_mute_should_be_active(disabled_at_launch, false, true, true));
 
     native_event(true, false);               /* 不在后台时释放 */
     native_event(false, true);               /* 忽略管理器的隐式回调 */
@@ -144,11 +144,11 @@ int main(void) {
     assert(notifications == 1);
     puts("PASS: outputVolume baseline, route, foreground and +/- deltas");
 
-    assert(!axs_hg999_mute_should_be_active(snapshot, released, true, true));
+    assert(!hg999_mute_should_be_active(snapshot, released, true, true));
     released = false; notifications = 0;
-    assert(!axs_hg999_mute_should_be_active(snapshot, false, false, true));
+    assert(!hg999_mute_should_be_active(snapshot, false, false, true));
     release_once();                               /* 任一偏好开关关闭 */
-    assert(!axs_hg999_mute_should_be_active(snapshot, released, true, true));
+    assert(!hg999_mute_should_be_active(snapshot, released, true, true));
     puts("PASS: dual setting gates, cold snapshot and no same-run re-arm");
     return 0;
 }

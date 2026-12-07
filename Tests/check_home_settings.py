@@ -23,39 +23,39 @@ def body(source, signature):
     return ""
 
 
-page = read("Hooks/AxsHG999SettingsPage.xm")
-home = read("Sources/AxsHG999HomeSettings.m")
-prefs = read("Sources/AxsHG999FullscreenSetting.m")
-config = read("Sources/AxsHG999Config.m")
-header = read("Headers/AxsHG999Private.h")
-reload = body(config, "- (void)axs_hg999_reload")
-changed = body(home, "- (void)axs_hg999_homeSettingSwitchChanged:")
+page = read("Hooks/HG999SettingsPage.xm")
+home = read("Sources/HG999HomeSettings.m")
+prefs = read("Sources/HG999FullscreenSetting.m")
+config = read("Sources/HG999Config.m")
+header = read("Headers/HG999Private.h")
+reload = body(config, "- (void)hg999_reload")
+changed = body(home, "- (void)hg999_homeSettingSwitchChanged:")
 checks = {
     "Sources wildcard 自动编入首页设置，无需改 Makefile":
         "$(wildcard Hooks/*.xm Sources/*.m)" in read("Makefile") and bool(home),
     "主功能末尾追加状态栏开关，既有开关与隐藏首页入口保留":
-        "AxsHG999DynamicIslandOptionRow = 5" in page
-        and "AxsHG999WelfarePendantOptionRow = 6" in page
-        and "AxsHG999SystemStatusBarOptionRow = 7" in page
-        and "AxsHG999BooleanOptionCount = AxsHG999SystemStatusBarOptionRow + 1" in page
+        "HG999DynamicIslandOptionRow = 5" in page
+        and "HG999WelfarePendantOptionRow = 6" in page
+        and "HG999SystemStatusBarOptionRow = 7" in page
+        and "HG999BooleanOptionCount = HG999SystemStatusBarOptionRow + 1" in page
         and "if (section == 1) return 3;" in page,
     "隐藏首页分类可压栈打开并沿用现有导航身份":
         '@"隐藏首页"' in page
-        and "AxsHG999HomeSettingsViewController alloc" in page
-        and "AxsHG999HomeSettingsViewController : AxsHG999SettingsViewController" in header
+        and "HG999HomeSettingsViewController alloc" in page
+        and "HG999HomeSettingsViewController : HG999SettingsViewController" in header
         and '[self.navigationController pushViewController:page animated:YES]' in page,
     "首页子页三行顺序为作者、榜单、系列剧横条":
-        "AxsHG999HomeAuthorDeclarationOptionRow = 0" in home
-        and "AxsHG999HomeRankBannerOptionRow = 1" in home
-        and "AxsHG999HomeSeriesBannerOptionRow = 2" in home
-        and "AxsHG999HomeOptionCount = AxsHG999HomeSeriesBannerOptionRow + 1" in home
-        and "return section == 0 ? AxsHG999HomeOptionCount : 0;" in home
+        "HG999HomeAuthorDeclarationOptionRow = 0" in home
+        and "HG999HomeRankBannerOptionRow = 1" in home
+        and "HG999HomeSeriesBannerOptionRow = 2" in home
+        and "HG999HomeOptionCount = HG999HomeSeriesBannerOptionRow + 1" in home
+        and "return section == 0 ? HG999HomeOptionCount : 0;" in home
         and '@"隐藏作者声明"' in home and '@"隐藏榜单横条"' in home
         and '@"隐藏系列剧横条"' in home
-        and "indexPath.row == AxsHG999HomeOptionCount - 1" in home,
+        and "indexPath.row == HG999HomeOptionCount - 1" in home,
     "作者声明 AI 文字仍归同项并通过专用 gate 按所有首页视频处理":
-        "shouldAddAiUsageView" in (ROOT / "Hooks/AxsHG999HomeElements.xm").read_text(encoding="utf-8")
-        and "axs_hg999_hideHomeAuthorDeclarationEnabled()" in (ROOT / "Hooks/AxsHG999HomeElements.xm").read_text(encoding="utf-8")
+        "shouldAddAiUsageView" in (ROOT / "Hooks/HG999HomeElements.xm").read_text(encoding="utf-8")
+        and "hg999_hideHomeAuthorDeclarationEnabled()" in (ROOT / "Hooks/HG999HomeElements.xm").read_text(encoding="utf-8")
         and "作者声明项" in home and "所有视频卡片" in home
         and "不限当前播放作品或提示文案" in home,
     "作者声明说明为整个选中首页列表，不绑定当前播放 videoId":
@@ -63,32 +63,32 @@ checks = {
         and "不限当前播放作品或提示文案" in home,
     "原生开关沿用动态卡片、橙色与无选择样式": all(token in home for token in (
         "UISwitch", "UIControlEventValueChanged", "UITableViewCellSelectionStyleNone",
-        "axs_hg999_settingsCardColor()", "UIColor.labelColor", "cornerRadius = 9.0",
+        "hg999_settingsCardColor()", "UIColor.labelColor", "cornerRadius = 9.0",
         "(233.0 / 255.0)", "(126.0 / 255.0)", "(49.0 / 255.0)",
         "toggle.tag = indexPath.row", "toggle.accessibilityLabel = cell.textLabel.text")),
     "每次进入子页重读开关，失败回滚真实配置而非取反":
         "[super viewWillAppear:animated]" in home and "[self.tableView reloadData]" in home
         and "if (!saved)" in changed
-        and "axs_hg999_isHideHomeAuthorDeclarationEnabled()" in changed
-        and "axs_hg999_isHideHomeRankBannerEnabled()" in changed
-        and "axs_hg999_isHideHomeSeriesBannerEnabled()" in changed
-        and "axs_hg999_setHideHomeSeriesBannerEnabled(sender.isOn)" in changed
+        and "hg999_isHideHomeAuthorDeclarationEnabled()" in changed
+        and "hg999_isHideHomeRankBannerEnabled()" in changed
+        and "hg999_isHideHomeSeriesBannerEnabled()" in changed
+        and "hg999_setHideHomeSeriesBannerEnabled(sender.isOn)" in changed
         and "!sender.isOn" not in changed,
     "主开关或外部偏好重载在主队列调用统一刷新":
-        "self.snapshot = axs_hg999_readPreferences();" in reload
+        "self.snapshot = hg999_readPreferences();" in reload
         and "dispatch_async(dispatch_get_main_queue()" in reload
-        and "axs_hg999_refreshHomeElementVisibility();" in reload,
+        and "hg999_refreshHomeElementVisibility();" in reload,
     "首页设置模块不注册 Hook、不实现第二条可见性刷新":
-        "%hook" not in home and "void axs_hg999_refreshHomeElementVisibility(" not in home,
+        "%hook" not in home and "void hg999_refreshHomeElementVisibility(" not in home,
 }
 
 for suffix, key in (("AuthorDeclaration", "hide_home_author_declaration"),
                     ("RankBanner", "hide_home_rank_banner"),
                     ("SeriesBanner", "hide_home_series_follow_banner")):
-    raw = "axs_hg999_isHideHome" + suffix + "Enabled"
-    effective = "axs_hg999_hideHome" + suffix + "Enabled"
-    setter = "axs_hg999_setHideHome" + suffix + "Enabled"
-    key_symbol = "axs_hg999_hideHome" + suffix + "Key"
+    raw = "hg999_isHideHome" + suffix + "Enabled"
+    effective = "hg999_hideHome" + suffix + "Enabled"
+    setter = "hg999_setHideHome" + suffix + "Enabled"
+    key_symbol = "hg999_hideHome" + suffix + "Key"
     read_body = body(prefs, "BOOL " + raw + "(void)")
     enabled_body = body(prefs, "BOOL " + effective + "(void)")
     write_body = body(prefs, "BOOL " + setter + "(BOOL enabled)")
@@ -97,11 +97,11 @@ for suffix, key in (("AuthorDeclaration", "hide_home_author_declaration"),
         and "isKindOfClass:NSNumber.class" in read_body and key_symbol in read_body
         and "legacy" not in read_body and "booleanPreference" not in read_body)
     checks[key + " 有效值只在主开关与该项同时开启时为真"] = (
-        "axs_hg999_isEnabled]" in enabled_body and "&& " + raw + "()" in " ".join(enabled_body.split()))
+        "hg999_isEnabled]" in enabled_body and "&& " + raw + "()" in " ".join(enabled_body.split()))
     checks[key + " 保存成功才刷新且失败直接返回"] = (
-        "axs_hg999_writeBooleanPreference(" + key_symbol + ", enabled)" in write_body
+        "hg999_writeBooleanPreference(" + key_symbol + ", enabled)" in write_body
         and write_body.find("return NO;") >= 0
-        and write_body.find("return NO;") < write_body.find("axs_hg999_refreshHomeElementVisibility();")
+        and write_body.find("return NO;") < write_body.find("hg999_refreshHomeElementVisibility();")
         and "return YES;" in write_body)
     checks[key + " 界面读原始配置，写独立 setter"] = (
         raw + "()" in home and setter + "(sender.isOn)" in changed)
@@ -110,7 +110,7 @@ for suffix, key in (("AuthorDeclaration", "hide_home_author_declaration"),
             "BOOL " + raw + "(void);", "BOOL " + effective + "(void);",
             "BOOL " + setter + "(BOOL enabled);"))
 checks["刷新接口以 C linkage 在唯一声明头公开"] = (
-    header.count("void axs_hg999_refreshHomeElementVisibility(void);") == 1
+    header.count("void hg999_refreshHomeElementVisibility(void);") == 1
     and 'extern "C" {' in header)
 
 

@@ -16,7 +16,9 @@ HG999 是红果短剧的 iOS 越狱插件，可调整首页视频画幅、清理
 
 三种 DEB 分别编译，均包含 arm64 和 arm64e。发布包以 iOS 15.0 为最低部署版本，目标应用为红果短剧（`com.phoenix.video`）。开发和取证使用红果 `7.4.7.32`。
 
-使用巨魔（TrollFools）时，选择发布页单独提供的 `AxsHG999.dylib`。它从同版 Rootful DEB 原样提取，依赖 CydiaSubstrate。RootHide 用户通过包管理器安装表中的 RootHide DEB，它依赖该环境提供的 Substrate。
+新版包标识为 `com.ygxmm.hg999`。DEB 声明与旧包冲突并替换旧包，升级时在包管理器中确认旧包移除。红果容器里的 HG999 设置会沿用。
+
+使用巨魔（TrollFools）时，选择发布页单独提供的 `HG999.dylib`。它从同版 Rootful DEB 原样提取，依赖 CydiaSubstrate。升级前先在巨魔中移除旧版 HG999 注入，再选用新动态库。RootHide 用户通过包管理器安装表中的 RootHide DEB，它依赖该环境提供的 Substrate。
 
 ## 功能
 

@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "AxsHG999TabBarItemPolicy.h"
+#include "HG999TabBarItemPolicy.h"
 
 int main(void) {
     unsigned cases = 0;
@@ -21,7 +21,7 @@ int main(void) {
                 visible += !expected;
                 changed |= !nh[i] && expected;
             }
-            bool apply = axs_hg999_tabItemSlots(11.5, sizes[size], nh, req,
+            bool apply = hg999_tabItemSlots(11.5, sizes[size], nh, req,
                 count, enabled, hidden, xs, ws);
             assert(apply == changed);
             unsigned slot = 0;
@@ -41,15 +41,15 @@ int main(void) {
     }
     bool nh[4] = {0}, req[4] = {true, true, true, true}, out[4];
     double xs[4] = {0}, ws[4] = {0};
-    assert(!axs_hg999_tabItemSlots(0, 0, nh, req, 4, true, out, xs, ws));
-    assert(!axs_hg999_tabItemSlots(0, NAN, nh, req, 4, true, out, xs, ws));
-    assert(!axs_hg999_tabItemSlots(INFINITY, 393, nh, req, 4, true, out, xs, ws));
-    assert(!axs_hg999_tabItemSlots(0, 393, nh, req, 0, true, out, xs, ws));
-    assert(!axs_hg999_tabItemSlots(0, 393, NULL, req, 4, true, out, xs, ws));
-    assert(axs_hg999_tabItemSlots(0, 393, nh, req, 4, true, out, xs, ws));
+    assert(!hg999_tabItemSlots(0, 0, nh, req, 4, true, out, xs, ws));
+    assert(!hg999_tabItemSlots(0, NAN, nh, req, 4, true, out, xs, ws));
+    assert(!hg999_tabItemSlots(INFINITY, 393, nh, req, 4, true, out, xs, ws));
+    assert(!hg999_tabItemSlots(0, 393, nh, req, 0, true, out, xs, ws));
+    assert(!hg999_tabItemSlots(0, 393, NULL, req, 4, true, out, xs, ws));
+    assert(hg999_tabItemSlots(0, 393, nh, req, 4, true, out, xs, ws));
     for (size_t i=0; i<4; ++i) assert(out[i]); // 全隐藏安全，无除零。
     req[1] = false; // 未知类型默认保留也参与居中。
-    assert(axs_hg999_tabItemSlots(0, 393, nh, req, 4, true, out, xs, ws));
+    assert(hg999_tabItemSlots(0, 393, nh, req, 4, true, out, xs, ws));
     assert(!out[1] && xs[1] == 0 && ws[1] == 393);
     puts("PASS invalid/empty/all-hidden/unknown-preserved");
     printf("PASS %u production policy combinations (1-5 tabs, native visibility, toggles, widths)\n", cases);

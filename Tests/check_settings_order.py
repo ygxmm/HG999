@@ -2,11 +2,11 @@ from pathlib import Path
 import re
 
 root = Path(__file__).resolve().parents[1]
-hook = (root / "Hooks/AxsHG999SettingsEntry.xm").read_text(encoding="utf-8")
-header = (root / "Headers/AxsHG999NativeInterfaces.h").read_text(encoding="utf-8")
-plist = (root / "AxsHG999.plist").read_text(encoding="utf-8")
-native_factory = (root / "Sources/AxsHG999NativeSettings.m").read_text(encoding="utf-8")
-entry_source = (root / "Sources/AxsHG999SettingsEntry.m").read_text(encoding="utf-8")
+hook = (root / "Hooks/HG999SettingsEntry.xm").read_text(encoding="utf-8")
+header = (root / "Headers/HG999NativeInterfaces.h").read_text(encoding="utf-8")
+plist = (root / "HG999.plist").read_text(encoding="utf-8")
+native_factory = (root / "Sources/HG999NativeSettings.m").read_text(encoding="utf-8")
+entry_source = (root / "Sources/HG999SettingsEntry.m").read_text(encoding="utf-8")
 
 checks = {
     "只存在一个设置控制器 Hook": hook.count("%hook SSSettingViewController") == 1,
@@ -14,7 +14,7 @@ checks = {
     "HG999 是首组首行而非 tableHeader": "indexPath.section == 0 && indexPath.row == 0" in hook and "tableHeaderView" not in hook,
     "行数仅首组增加一行": "return originalRows + (section == 0 ? 1 : 0);" in hook,
     "只有列表行委托安装映射": hook.count("%hook SSSettingViewController") == 1 and all(x not in hook for x in ["heightForHeaderInSection", "heightForFooterInSection", "viewForHeaderInSection", "viewForFooterInSection"]),
-    "原生回调重入深度由 finally 归还": hook.count("axs_hg999_beginNativeCallback();") == hook.count("axs_hg999_endNativeCallback();") and "depth + 1" in hook and "depth - 1" in hook,
+    "原生回调重入深度由 finally 归还": hook.count("hg999_beginNativeCallback();") == hook.count("hg999_endNativeCallback();") and "depth + 1" in hook and "depth - 1" in hook,
     "原生列表委托 selector 与参数 ABI 未变": all(
         signature in hook for signature in [
             "- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section",
@@ -43,8 +43,8 @@ checks = {
         ]
     ),
     "HG999 独立卡片背景只缩短底边保留 8pt 组间距": all(token in entry_source for token in [
-        "AxsHG999SettingsEntryCardBackgroundView", "const CGFloat bottomGap = 8.0;",
-        "CGRectGetHeight(self.bounds) - bottomGap", "cell.backgroundView = [[AxsHG999SettingsEntryCardBackgroundView alloc"
+        "HG999SettingsEntryCardBackgroundView", "const CGFloat bottomGap = 8.0;",
+        "CGRectGetHeight(self.bounds) - bottomGap", "cell.backgroundView = [[HG999SettingsEntryCardBackgroundView alloc"
     ]),
 }
 

@@ -6,8 +6,8 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-source = (root / 'Hooks/AxsHG999FullscreenLayout.xm').read_text()
-native = (root / 'Headers/AxsHG999NativeInterfaces.h').read_text()
+source = (root / 'Hooks/HG999FullscreenLayout.xm').read_text()
+native = (root / 'Headers/HG999NativeInterfaces.h').read_text()
 
 
 def function(signature, text=source):
@@ -25,27 +25,27 @@ def hook(name):
     return source.split('%hook ' + name + '\n')[1].split('%end')[0]
 
 
-controls = function('static void axs_hg999_reconcilePlayerCellControls(')
-owner = function('static FQVShortVideoPlayerCellView *axs_hg999_mountedCellForPlayerControl(')
-cell = function('static void axs_hg999_reconcilePlayerCellLayout(')
+controls = function('static void hg999_reconcilePlayerCellControls(')
+owner = function('static FQVShortVideoPlayerCellView *hg999_mountedCellForPlayerControl(')
+cell = function('static void hg999_reconcilePlayerCellLayout(')
 late = function('- (void)layoutSubviews', hook('FQVShortVideoVPlayerControlView'))
 exit_body = function('- (void)didExitFullscreen', hook('FQVShortVideoListVCLandscapeComponent'))
 checks = {
     '退出完成与控件晚布局接入同一协调器，不能等待 cell 再布局': all(
-        'axs_hg999_reconcilePlayerCellControls(' in text for text in (cell, late, exit_body)),
+        'hg999_reconcilePlayerCellControls(' in text for text in (cell, late, exit_body)),
     '两个新增回调均在原生处理后提交': all(
-        text.index('%orig;') < text.index('axs_hg999_reconcilePlayerCellControls(')
+        text.index('%orig;') < text.index('hg999_reconcilePlayerCellControls(')
         for text in (late, exit_body)),
     '原控件几何入口已抽出，没有叠加第二套写入':
-        source.count('static void axs_hg999_reconcilePlayerCellControls(') == 1
-        and 'axs_hg999_applyPlayerControlGeometry(' in controls
-        and 'axs_hg999_restoreCellControlGeometry(' in controls
-        and 'axs_hg999_applyPlayerControlGeometry(' not in cell
+        source.count('static void hg999_reconcilePlayerCellControls(') == 1
+        and 'hg999_applyPlayerControlGeometry(' in controls
+        and 'hg999_restoreCellControlGeometry(' in controls
+        and 'hg999_applyPlayerControlGeometry(' not in cell
         and all('frame =' not in text for text in (late, exit_body)),
     '控件重排防重入且异常也释放，回收时拒绝重新绑定': all(token in controls for token in (
-        'guard.applying', 'axs_hg999_recyclingPlayerCellKey',
-        'axs_hg999_reconcilingPlayerControlsKey', '@try', '@finally',
-        'axs_hg999_reconcilingPlayerControlsKey, nil')),
+        'guard.applying', 'hg999_recyclingPlayerCellKey',
+        'hg999_reconcilingPlayerControlsKey', '@try', '@finally',
+        'hg999_reconcilingPlayerControlsKey, nil')),
     '控件晚布局只从实际同窗挂载树解析当前作品，不缓存旧 owner': all(token in owner for token in (
         'controlView.window', 'controlView.superview', 'ancestor = ancestor.superview',
         'cell.vPlayerControlView == control', 'cell.window == control.window',
@@ -54,25 +54,25 @@ checks = {
         and not any(token in owner for token in ('objc_setAssociatedObject', 'playerRenderBinding')),
     '全屏退出只处理原上下文当前首页，不通过延迟捕获旧模型': all(token in exit_body for token in (
         'context != self.listVCContext', 'list.listPlayer != listPlayer',
-        'listPlayer.isFullScreen', '[[AxsHG999Config axs_hg999_shared] axs_hg999_isEnabled]', 'axs_hg999_isVideoFullscreenEnabled()',
-        'axs_hg999_findActiveHomeFeedListController(axs_hg999_homePortraitFeedController()) != list',
-        'axs_hg999_videoCollectionForList(list)', 'collection.window != list.view.window',
+        'listPlayer.isFullScreen', '[[HG999Config hg999_shared] hg999_isEnabled]', 'hg999_isVideoFullscreenEnabled()',
+        'hg999_findActiveHomeFeedListController(hg999_homePortraitFeedController()) != list',
+        'hg999_videoCollectionForList(list)', 'collection.window != list.view.window',
         'FQVShortVideoDataModel *model = outer.model', 'FQVShortVideoPlayerCellView *cell = model.cellView',
         'model != listPlayer.currentVideoDataModel', '[cell isDescendantOfView:outer]',
-        'cell.listVCContext != context', 'axs_hg999_mountedCellForPlayerControl(controlView) != cell'))
+        'cell.listVCContext != context', 'hg999_mountedCellForPlayerControl(controlView) != cell'))
         and not re.search(r'dispatch_|NSTimer|CADisplayLink', exit_body + late),
     '根 frame 相等仍收尾内部原生约束，后续原生晚写也会重新协调':
-        exit_body.index('axs_hg999_reconcilePlayerCellControls(cell);') <
+        exit_body.index('hg999_reconcilePlayerCellControls(cell);') <
         exit_body.index('[controlView setNeedsLayout]') < exit_body.index('[controlView layoutIfNeeded]')
-        and 'axs_hg999_reconcilePlayerCellControls(cell)' in late,
+        and 'hg999_reconcilePlayerCellControls(cell)' in late,
     '不切全屏状态、不改页槽/底栏/画面、不重启播放':
         not re.search(r'setIsFullScreen\s*:|\.isFullScreen\s*=|scrollTo|playVideo|updatePlayerLayout|'
                       r'videoSize\s*=|collectionView\.frame\s*=|tabBar\.frame\s*=', late + exit_body + controls)
         and 'coordinateCellPlayerRender' not in late + exit_body,
     '原有画面、控件和渐变协调顺序不变':
-        cell.index('axs_hg999_coordinateCellPlayerRender(') <
-        cell.index('axs_hg999_reconcilePlayerCellControls(') <
-        cell.index('axs_hg999_reconcileHomeBottomGradient('),
+        cell.index('hg999_coordinateCellPlayerRender(') <
+        cell.index('hg999_reconcilePlayerCellControls(') <
+        cell.index('hg999_reconcileHomeBottomGradient('),
     '新增 selector 有同版集中声明且每个 Hook 只注册一次':
         '@interface FQVShortVideoListVCLandscapeComponent : FQVShortVideoListVCComponent' in native
         and '- (void)didExitFullscreen;' in native
@@ -106,21 +106,21 @@ static BOOL CGRectEqualToRect(CGRect a, CGRect b) {
 }
 '''
 geometry = '\n'.join(function(signature) for signature in (
-    'static CGRect axs_hg999_playerControlRect(',
-    'static CGFloat axs_hg999_landscapeControlHeightLimit(',
-    'static BOOL axs_hg999_shouldRestorePlayerControlRect(',
-    'static CGRect axs_hg999_originalPlayerRect(',
+    'static CGRect hg999_playerControlRect(',
+    'static CGFloat hg999_landscapeControlHeightLimit(',
+    'static BOOL hg999_shouldRestorePlayerControlRect(',
+    'static CGRect hg999_originalPlayerRect(',
 ))
 exports = r'''
-CGRect control_target(CGRect r, double h) { return axs_hg999_playerControlRect(r,h); }
+CGRect control_target(CGRect r, double h) { return hg999_playerControlRect(r,h); }
 double landscape_limit(CGRect r, CGRect bar, double h) {
-    return axs_hg999_landscapeControlHeightLimit(r,bar,h);
+    return hg999_landscapeControlHeightLimit(r,bar,h);
 }
 int can_restore(CGRect oldCell, CGRect cell, CGRect current, CGRect applied) {
-    return axs_hg999_shouldRestorePlayerControlRect(oldCell,cell,current,applied);
+    return hg999_shouldRestorePlayerControlRect(oldCell,cell,current,applied);
 }
 CGRect original_rect(CGRect baseline, CGRect applied, CGRect current) {
-    return axs_hg999_originalPlayerRect(baseline,applied,current);
+    return hg999_originalPlayerRect(baseline,applied,current);
 }
 '''
 Rect = namedtuple('Rect', 'x y width height')
