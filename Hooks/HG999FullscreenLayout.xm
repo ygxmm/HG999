@@ -831,8 +831,62 @@ static void hg999_clearPlaceholderCanvasRecord(HG999PlaceholderCanvasRecord *rec
     }
 }
 
-// 占位阶段列表视图可能尚未挂载；从原生分类 getter 核对所属列表，不等 visibleCells。
-static UIViewController *hg999_homeCanvasList(FQVShortVideoListPlayer *context) {
+// 只从根标签的实际窗口根宿主取尺寸；未挂窗时也不猜 keyWindow 或主屏。
+static BOOL hg999_canvasWindowBelongsToRoot(UIWindow *window, UIViewController *owner) {
+    if (!window || window.rootViewController != owner || window.windowLevel != UIWindowLevelNormal ||
+        !CGAffineTransformIsIdentity(window.transform)) return NO;
+    UIWindowScene *scene = window.windowScene;
+    return scene && (scene.activationState == UISceneActivationStateForegroundActive ||
+                     scene.activationState == UISceneActivationStateForegroundInactive);
+}
+
+static UIWindow *hg999_homeCanvasWindow(SSTabBarController *root) {
+    if (!root) return nil;
+    UIViewController *owner = root;
+    if (root.parentViewController) {
+        while (owner.parentViewController) {
+            if (owner.presentedViewController) return nil;
+            owner = owner.parentViewController;
+        }
+    }
+    if (owner.presentedViewController) return nil;
+    UIWindow *rootWindow = root.viewIfLoaded.window;
+    UIWindow *ownerWindow = owner.viewIfLoaded.window;
+    if (rootWindow && ownerWindow && rootWindow != ownerWindow) return nil;
+    UIWindow *attached = rootWindow ?: ownerWindow;
+    if (attached) return hg999_canvasWindowBelongsToRoot(attached, owner) ? attached : nil;
+    // 首次显示前视图可未入窗，窗口的 rootViewController 归属仍可确定；多候选不认领。
+    UIWindow *match = nil;
+    for (UIScene *candidateScene in UIApplication.sharedApplication.connectedScenes) {
+        if (![candidateScene isKindOfClass:[UIWindowScene class]]) continue;
+        UIWindowScene *scene = (UIWindowScene *)candidateScene;
+        for (UIWindow *candidate in scene.windows) {
+            if (!hg999_canvasWindowBelongsToRoot(candidate, owner)) continue;
+            if (match && match != candidate) return nil;
+            match = candidate;
+        }
+    }
+    return match;
+}
+
+static BOOL hg999_homeCanvasViewportMatches(CGRect feedRect, CGRect viewport,
+                       BOOL feedMounted, BOOL sameFeedWindow, BOOL listMounted, BOOL sameListWindow) {
+    if (!isfinite(viewport.origin.x) || !isfinite(viewport.origin.y) ||
+        !isfinite(viewport.size.width) || !isfinite(viewport.size.height) ||
+        fabs(viewport.origin.x) > 0.5 || fabs(viewport.origin.y) > 0.5 ||
+        viewport.size.width <= 0.0 || viewport.size.height <= viewport.size.width ||
+        (listMounted && !sameListWindow)) return NO;
+    if (!feedMounted) return YES;
+    return sameFeedWindow && isfinite(feedRect.origin.x) && isfinite(feedRect.origin.y) &&
+        isfinite(feedRect.size.width) && isfinite(feedRect.size.height) &&
+        fabs(feedRect.origin.x) <= 0.5 && fabs(feedRect.origin.y) <= 0.5 &&
+        fabs(feedRect.size.width - viewport.size.width) <= 0.5 &&
+        fabs(feedRect.size.height - viewport.size.height) <= 0.5;
+}
+
+// 原生分类 getter 确认所属列表；窗口归属与视图是否已挂载分开判断。
+static UIViewController *hg999_homeCanvasList(FQVShortVideoListPlayer *context, UIWindow **canvasWindow) {
+    if (canvasWindow) *canvasWindow = nil;
     if (![NSThread isMainThread] || ![[HG999Config hg999_shared] hg999_isEnabled] ||
         !hg999_isVideoFullscreenEnabled() ||
         ![context isKindOfClass:objc_lookUpClass("FQVShortVideoListPlayer")] || context.isFullScreen) return nil;
@@ -853,14 +907,19 @@ static UIViewController *hg999_homeCanvasList(FQVShortVideoListPlayer *context) 
         if (list.parentViewController != selected) return nil;
     }
     if (selectedList != list) return nil;
-    UIWindow *window = feed.viewIfLoaded.window;
-    if (!window || (list.viewIfLoaded.window && list.viewIfLoaded.window != window) ||
-        !CGAffineTransformIsIdentity(feed.viewIfLoaded.transform) ||
-        !hg999_videoSizeIsPortrait(window.bounds.size.width, window.bounds.size.height)) return nil;
-    CGRect feedRect = [feed.viewIfLoaded convertRect:feed.viewIfLoaded.bounds toView:window];
-    if (fabs(feedRect.origin.x) > 0.5 || fabs(feedRect.origin.y) > 0.5 ||
-        fabs(feedRect.size.width - window.bounds.size.width) > 0.5 ||
-        fabs(feedRect.size.height - window.bounds.size.height) > 0.5) return nil;
+    UIWindow *window = hg999_homeCanvasWindow(root);
+    UIView *feedView = feed.viewIfLoaded;
+    if (!window || !feedView || !CGAffineTransformIsIdentity(feedView.transform)) return nil;
+    UIWindow *feedWindow = feedView.window;
+    UIWindow *listWindow = list.viewIfLoaded.window;
+    CGRect feedRect = CGRectZero;
+    if (feedWindow) {
+        if (feedWindow != window) return nil;
+        feedRect = [feedView convertRect:feedView.bounds toView:window];
+    }
+    if (!hg999_homeCanvasViewportMatches(feedRect, window.bounds, feedWindow != nil,
+                     feedWindow == window, listWindow != nil, listWindow == window)) return nil;
+    if (canvasWindow) *canvasWindow = window;
     return list;
 }
 
@@ -908,9 +967,12 @@ static BOOL hg999_placeholderRecordStillOwned(HG999PlaceholderCanvasRecord *reco
 }
 
 static UIViewController *hg999_placeholderCanvasList(FQVShortVideoListVCPlayerComponent *component,
-                                      FQVShortVideoDataModel *model, FQVPlayer *player) {
+                                      FQVShortVideoDataModel *model, FQVPlayer *player,
+                                      UIWindow **canvasWindow) {
+    if (canvasWindow) *canvasWindow = nil;
     FQVShortVideoListPlayer *context = (id)component.listVCContext;
-    UIViewController *list = hg999_homeCanvasList(context);
+    UIWindow *window = nil;
+    UIViewController *list = hg999_homeCanvasList(context, &window);
     if (!list || context.playerComponent != component ||
         ![model isKindOfClass:objc_lookUpClass("FQVShortVideoDataModel")] ||
         model.isEpisodeModel || !hg999_videoModelIsPortrait(model) ||
@@ -925,9 +987,9 @@ static UIViewController *hg999_placeholderCanvasList(FQVShortVideoListVCPlayerCo
         placeholderContext.placeholderVideoDataModel != model ||
         placeholderContext.invalidated || placeholderContext.didFinish ||
         !hg999_playerRenderSelectorsAvailable(player)) return nil;
-    UIWindow *window = hg999_selectedTabTopController(hg999_rootTabBarController()).viewIfLoaded.window;
     if ((player.window && player.window != window) || player.layer.mask ||
         !CGAffineTransformIsIdentity(player.transform)) return nil;
+    if (canvasWindow) *canvasWindow = window;
     return list;
 }
 
@@ -937,12 +999,15 @@ static UIViewController *hg999_placeholderCanvasList(FQVShortVideoListVCPlayerCo
                           sourcePlayer:(FQVPlayer *)sourcePlayer inheritedOriginY:(id)originY {
     BOOL onMain = [NSThread isMainThread];
     id context = onMain ? self.listVCContext : nil;
-    UIViewController *list = onMain ? hg999_placeholderCanvasList(self, model, sourcePlayer) : nil;
+    UIWindow *window = nil;
+    UIViewController *list = onMain ? hg999_placeholderCanvasList(self, model, sourcePlayer, &window) : nil;
+    CGRect viewport = window.bounds;
     CGRect original = %orig(model, sourcePlayer, originY);
+    UIWindow *afterWindow = nil;
     if (!list || self.listVCContext != context || originY ||
-        hg999_placeholderCanvasList(self, model, sourcePlayer) != list) return original;
-    UIWindow *window = hg999_selectedTabTopController(hg999_rootTabBarController()).viewIfLoaded.window;
-    CGRect target = hg999_homePlaceholderCanvasRect(original, window.bounds, window != nil);
+        hg999_placeholderCanvasList(self, model, sourcePlayer, &afterWindow) != list ||
+        afterWindow != window || !CGRectEqualToRect(window.bounds, viewport)) return original;
+    CGRect target = hg999_homePlaceholderCanvasRect(original, viewport, window != nil);
     HG999PlaceholderCanvasRecord *record = objc_getAssociatedObject(sourcePlayer, &hg999_placeholderCanvasRecordKey);
     if (CGRectEqualToRect(target, original)) {
         // 原生已自行提供不同尺寸时放弃旧来源，不回放过时的原生基线。
@@ -995,11 +1060,13 @@ static void hg999_refreshPlaceholderCanvasRecords(UIViewController *leavingList)
             hg999_clearPlaceholderCanvasRecord(record);
             continue;
         }
+        UIWindow *window = nil;
+        UIViewController *list = hg999_homeCanvasList(record.context, &window);
         HG999PlayerRenderBinding *binding = hg999_playerRenderBinding(player);
         if (binding) {
             if (!hg999_placeholderRecordMatchesBinding(record, binding)) {
                 hg999_clearPlaceholderCanvasRecord(record);
-            } else if (leavingList || hg999_homeCanvasList(record.context) != record.list) {
+            } else if (leavingList || list != record.list || window != record.window) {
                 // 已进入正式绑定却尚无 surface 快照，关态通知也经唯一协调器退役。
                 hg999_refreshPendingPlaceholderBinding(binding, leavingList != nil);
             }
@@ -1010,7 +1077,7 @@ static void hg999_refreshPlaceholderCanvasRecords(UIViewController *leavingList)
             continue;
         }
         if (!leavingList && record.list && record.context && record.window &&
-            hg999_homeCanvasList(record.context) == record.list) continue;
+            list == record.list && window == record.window) continue;
         hg999_clearPlaceholderCanvasRecord(record);
         [UIView performWithoutAnimation:^{
             [CATransaction begin];
