@@ -663,7 +663,7 @@ static inline SSTabBarController *hg999_rootTabBarController(void) {
 @end
 
 @interface SSShortVideoRcmdReasonViewManager : NSObject
-@property (nonatomic, strong) id model;
+@property (nonatomic, strong) FQVShortVideoListVCDataModel *model;
 @property (nonatomic, weak) id vcContext;
 @property (nonatomic, weak) id controlViewContext;
 @property (nonatomic, strong) SSShortVideoRcmdReasonModel *rcmdReasonModel;

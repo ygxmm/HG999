@@ -64,10 +64,20 @@ static SSShortVideoInsertDecorationViewManager *hg999_boundHomeReasonOwner(
     SSShortVideoInsertDecorationViewManager *owner =
         hg999_homeOwnerForControl(manager.controlViewContext);
     if (!owner || ![owner respondsToSelector:@selector(aboveLeftContainerViewManager)]) return nil;
+    FQVShortVideoListVCDataModel *reasonDataModel = manager.model;
+    SSShortVideoRcmdReasonModel *reasonModel = manager.rcmdReasonModel;
+    Class listModelClass = objc_lookUpClass("FQVShortVideoListVCDataModel");
+    Class videoModelClass = objc_lookUpClass("FQVShortVideoDataModel");
+    if (!reasonDataModel || !reasonModel || !listModelClass || !videoModelClass ||
+        ![reasonDataModel isKindOfClass:listModelClass] ||
+        ![owner.videoDataModel isKindOfClass:videoModelClass] ||
+        ![owner.videoDataModel respondsToSelector:@selector(rcmdReasonModel)] ||
+        reasonDataModel.rcmdReasonModel != reasonModel ||
+        ((FQVShortVideoDataModel *)owner.videoDataModel).rcmdReasonModel != reasonModel) return nil;
     SSShortVideoAboveLeftContainerViewManager *above = owner.aboveLeftContainerViewManager;
     if (![above respondsToSelector:@selector(rcmdReasonViewManager)] ||
         above.rcmdReasonViewManager != manager || manager.vcContext != owner.vcContext ||
-        manager.model != owner.videoDataModel || above.videoDataModel != owner.videoDataModel ||
+        above.videoDataModel != owner.videoDataModel ||
         above.vcContext != owner.vcContext || above.controlViewContext != owner.controlViewContext) return nil;
     return owner;
 }
@@ -85,7 +95,7 @@ static BOOL hg999_homeHasCircleTab(NSURLComponents *route) {
 }
 
 static BOOL hg999_homeReasonMatchesFilters(SSShortVideoRcmdReasonModel *model, id videoModel,
-                                              BOOL hideRank, BOOL filterCircle, BOOL hideSeries) {
+                                              BOOL hideRank, BOOL filterCircle, BOOL hideCircle, BOOL hideSeries) {
     if (![model isKindOfClass:objc_lookUpClass("SSShortVideoRcmdReasonModel")] ||
         ![model respondsToSelector:@selector(recType)] ||
         ![model respondsToSelector:@selector(dataType)] ||
@@ -121,12 +131,12 @@ static BOOL hg999_homeReasonMatchesFilters(SSShortVideoRcmdReasonModel *model, i
         NSString *host = route.host.lowercaseString;
         if ([host isEqualToString:@"mainrank"]) {
             kind = HG999HomeReasonRank;
-        } else if (filterCircle && [host isEqualToString:@"guest_profile"] && hg999_homeHasCircleTab(route)) {
+        } else if ((filterCircle || hideCircle) && [host isEqualToString:@"guest_profile"] && hg999_homeHasCircleTab(route)) {
             kind = HG999HomeReasonCircle;
         }
     }
     return hg999_homeReasonMatchesEnabledFilter(model.recType, model.dataType, kind,
-                                                     hideRank, filterCircle, hideSeries);
+                                                     hideRank, hg999_homeCircleFilterEnabled(filterCircle, hideCircle), hideSeries);
 }
 
 static void hg999_markHomeElementSuppressed(SSShortVideoInsertDecorationViewManager *owner,
@@ -152,15 +162,16 @@ static void hg999_refreshHomeElementOwner(SSShortVideoInsertDecorationViewManage
     // 圈子和系列剧只刷新当前已绑定且命中的推荐条。
     if (!refreshReason && home) {
         BOOL filterCircle = hg999_isShortVideoAdFilterEnabled();
+        BOOL hideCircle = hg999_hideHomeCircleEntryEnabled();
         BOOL hideSeries = hg999_hideHomeSeriesBannerEnabled();
-        if (filterCircle || hideSeries) {
+        if (filterCircle || hideCircle || hideSeries) {
             SSShortVideoAboveLeftContainerViewManager *above = owner.aboveLeftContainerViewManager;
             SSShortVideoRcmdReasonViewManager *reason = [above respondsToSelector:@selector(rcmdReasonViewManager)]
                 ? above.rcmdReasonViewManager : nil;
             refreshReason = [reason respondsToSelector:@selector(rcmdReasonModel)] &&
                 hg999_boundHomeReasonOwner(reason) == owner &&
                 hg999_homeReasonMatchesFilters(reason.rcmdReasonModel, owner.videoDataModel,
-                                                   NO, filterCircle, hideSeries);
+                                                   NO, filterCircle, hideCircle, hideSeries);
         }
     }
     if (!refreshAuthor && !refreshReason) return;
@@ -230,14 +241,15 @@ void hg999_refreshHomeElementVisibility(void) {
     BOOL nativeDisplay = %orig;
     BOOL hideRank = hg999_hideHomeRankBannerEnabled();
     BOOL filterCircle = hg999_isShortVideoAdFilterEnabled();
+    BOOL hideCircle = hg999_hideHomeCircleEntryEnabled();
     BOOL hideSeries = hg999_hideHomeSeriesBannerEnabled();
-    BOOL configured = hideRank || filterCircle || hideSeries;
+    BOOL configured = hideRank || filterCircle || hideCircle || hideSeries;
     if (!nativeDisplay || !configured) return nativeDisplay;
     SSShortVideoInsertDecorationViewManager *owner = hg999_boundHomeReasonOwner(self);
     BOOL homeBound = owner && hg999_homeElementContextIsSelected(owner.vcContext);
     BOOL recognized = homeBound && [self respondsToSelector:@selector(rcmdReasonModel)] &&
         hg999_homeReasonMatchesFilters(self.rcmdReasonModel, owner.videoDataModel,
-                                          hideRank, filterCircle, hideSeries);
+                                          hideRank, filterCircle, hideCircle, hideSeries);
     BOOL display = hg999_homeElementShouldDisplay(nativeDisplay, configured, homeBound, recognized);
     if (nativeDisplay && !display) hg999_markHomeElementSuppressed(owner, HG999HomeReasonBit);
     return display;

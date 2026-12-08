@@ -65,6 +65,9 @@ BOOL hg999_setHideHomeRankBannerEnabled(BOOL enabled);
 BOOL hg999_isHideHomeSeriesBannerEnabled(void);
 BOOL hg999_hideHomeSeriesBannerEnabled(void);
 BOOL hg999_setHideHomeSeriesBannerEnabled(BOOL enabled);
+BOOL hg999_isHideHomeCircleEntryEnabled(void);
+BOOL hg999_hideHomeCircleEntryEnabled(void);
+BOOL hg999_setHideHomeCircleEntryEnabled(BOOL enabled);
 void hg999_refreshHomeElementVisibility(void);
 // 共用既有首页选中列表归属，不依赖全屏开关。
 BOOL hg999_homeElementContextIsSelected(id context);

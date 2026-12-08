@@ -60,9 +60,12 @@ checks = {
         and "shouldAddAiUsageView" in source,
     "there is no longer a subscribe-card hook for series banners":
         not any(k in allhooks for k in ("subscribeCardIsShowing", "appointmentBar", "boundHomeSeriesSubscribeOwner")),
-    "rank manager branch verifies container membership and model identity":
+    "rank manager branch verifies container membership through the native reason model":
         bool(re.search(r"\.rcmdReasonViewManager\s*!=\s*\w+", source))
-        and bool(re.search(r"\.model\s*!=\s*\w+\.videoDataModel", source))
+        and "FQVShortVideoListVCDataModel *reasonDataModel = manager.model;" in source
+        and "reasonDataModel.rcmdReasonModel != reasonModel" in source
+        and "((FQVShortVideoDataModel *)owner.videoDataModel).rcmdReasonModel != reasonModel" in source
+        and "manager.model != owner.videoDataModel" not in source
         and len(re.findall(r"\.vcContext\s*!=\s*\w+\.vcContext", source)) >= 2,
     "recommendation recognition calls production policy with typed fields":
         "hg999_homeReasonMatchesEnabledFilter(model.recType, model.dataType" in source,
@@ -101,7 +104,7 @@ for selector, setting in (("shouldAddAiUsageView", "hg999_hideHomeAuthorDeclarat
     checks[selector + " uses native-preserving policy and effective independent setting"] = (
         bool(native) and bool(re.search(r"hg999_homeElementShouldDisplay\s*\(\s*" + native.group(1) + r"\b", gate))
         and setting + "()" in gate and "hg999_homeElementContextIsSelected(" in gate)
-    activation = (r"hideRank\s*\|\|\s*filterCircle\s*\|\|\s*hideSeries" if selector == "shouldDisplayRcmdReasonView"
+    activation = (r"hideRank\s*\|\|\s*filterCircle\s*\|\|\s*hideCircle\s*\|\|\s*hideSeries" if selector == "shouldDisplayRcmdReasonView"
                   else setting + r"\(\)")
     configured = re.search(r"\bBOOL\s+(\w+)\s*=\s*" + activation + r"\s*;", gate)
     checks[selector + " off/native-false paths return the exact native result"] = (
@@ -164,7 +167,13 @@ checks["series banner uses the bound recommendation and its own switch"] = (
     and "hideSeries = hg999_hideHomeSeriesBannerEnabled()" in reason_gate
     and "schema.length == 0" in reason_model and "contentSchema.length == 0" in reason_model
     and "HG999HomeReasonNoRoute" in reason_model
-    and "hideRank, filterCircle, hideSeries" in reason_gate)
+    and "hideRank, filterCircle, hideCircle, hideSeries" in reason_gate)
+checks["circle entry has an independent homepage switch alongside legacy ad filtering"] = (
+    "hideCircle = hg999_hideHomeCircleEntryEnabled()" in reason_gate
+    and "filterCircle = hg999_isShortVideoAdFilterEnabled()" in reason_gate
+    and "hideRank || filterCircle || hideCircle || hideSeries" in reason_gate
+    and "hg999_homeCircleFilterEnabled(filterCircle, hideCircle)" in reason_model
+    and "hideHomeCircleEntry" in private)
 checks["existing list appearance and disappearance forward into the same coalesced refresh"] = all(
     "hg999_refreshHomeElementVisibility();" in body(layout, r"^-\s*\(void\)\s*" + selector + r"[^;{}]*\{")
     for selector in ("viewDidAppear", "viewDidDisappear"))
@@ -213,6 +222,7 @@ class Events:
     def __init__(self):
         self.master, self.author, self.rank, self.series = True, False, False, False
         self.ads = False
+        self.circle = False
         self.selected = "selected-home"
         self.owners = weakref.WeakSet()
         self.pending = False
@@ -232,11 +242,12 @@ class Events:
                 continue
             home_bound = owner.context == self.selected
             hide_rank = self.master and self.rank
+            hide_circle = self.master and (self.ads or self.circle)
             hide_series = self.master and self.series
-            matched = reasons[(*owner.reason, hide_rank, self.ads, hide_series)]
+            matched = reasons[(*owner.reason, hide_rank, hide_circle, hide_series)]
             owner.shown = (
                 displays[(owner.native[0], self.master and self.author, home_bound, True)],
-                displays[(owner.native[1], hide_rank or self.ads or hide_series, home_bound, matched)],
+                displays[(owner.native[1], hide_rank or hide_circle or hide_series, home_bound, matched)],
             )
             owner.commits.append((owner.model, owner.context, owner.shown))
 
@@ -302,6 +313,19 @@ for reason in ((8, 1, ROUTE_RANK), (9, 0, ROUTE_RANK), (9, 1, ROUTE_OTHER), (0, 
     owner.reason = reason; events.schedule(); events.drain()
     checks["events: non-rank/unknown passthrough " + repr(reason)] = owner.shown == (False, True)
 owner.reason = (9, 1, ROUTE_RANK)
+
+circle_only = Events()
+circle_target, ordinary_profile = Owner("circle-target"), Owner("ordinary-profile")
+circle_target.reason = (53, 1, ROUTE_CIRCLE)
+ordinary_profile.reason = (53, 1, ROUTE_OTHER)
+circle_only.circle = True
+circle_only.owners.add(circle_target); circle_only.owners.add(ordinary_profile)
+circle_only.schedule(); circle_only.drain()
+checks["events: dedicated homepage circle setting hides only the exact circle card"] = (
+    circle_target.shown[1] is False and ordinary_profile.shown[1] is True)
+circle_only.master = False; circle_only.schedule(); circle_only.drain()
+checks["events: master-off restores circle reason while retaining its raw preference"] = (
+    circle_target.shown[1] is True and ordinary_profile.shown[1] is True and circle_only.circle)
 
 filters = Events()
 monthly, promo, series_a, series_b, profile, detail, other_category = (

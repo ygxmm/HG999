@@ -147,10 +147,11 @@ BOOL hg999_setSystemStatusBarHidden(BOOL hidden) {
     return hg999_writeBooleanPreference(hg999_hideSystemStatusBarKey, hidden);
 }
 
-// 首页三项独立保存，不继承旧全屏键；界面读原始值，Hook 读含主开关的有效值。
+// 首页四项独立保存，不继承旧全屏键；界面读原始值，Hook 读含主开关的有效值。
 static NSString * const hg999_hideHomeAuthorDeclarationKey = @"hide_home_author_declaration";
 static NSString * const hg999_hideHomeRankBannerKey = @"hide_home_rank_banner";
 static NSString * const hg999_hideHomeSeriesBannerKey = @"hide_home_series_follow_banner";
+static NSString * const hg999_hideHomeCircleEntryKey = @"hide_home_circle_entry";
 
 BOOL hg999_isHideHomeAuthorDeclarationEnabled(void) {
     id value = [[HG999Config hg999_shared]
@@ -203,6 +204,25 @@ BOOL hg999_hideHomeSeriesBannerEnabled(void) {
 
 BOOL hg999_setHideHomeSeriesBannerEnabled(BOOL enabled) {
     if (!hg999_writeBooleanPreference(hg999_hideHomeSeriesBannerKey, enabled)) {
+        return NO;
+    }
+    hg999_refreshHomeElementVisibility();
+    return YES;
+}
+
+BOOL hg999_isHideHomeCircleEntryEnabled(void) {
+    id value = [[HG999Config hg999_shared]
+        hg999_valueForKey:hg999_hideHomeCircleEntryKey defaultValue:@NO];
+    return [value isKindOfClass:NSNumber.class] && [value boolValue];
+}
+
+BOOL hg999_hideHomeCircleEntryEnabled(void) {
+    return [[HG999Config hg999_shared] hg999_isEnabled] &&
+        hg999_isHideHomeCircleEntryEnabled();
+}
+
+BOOL hg999_setHideHomeCircleEntryEnabled(BOOL enabled) {
+    if (!hg999_writeBooleanPreference(hg999_hideHomeCircleEntryKey, enabled)) {
         return NO;
     }
     hg999_refreshHomeElementVisibility();

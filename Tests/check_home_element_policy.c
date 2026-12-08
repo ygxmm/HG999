@@ -58,6 +58,19 @@ int main(int argc, char **argv) {
         if (emit) printf("REASON %d %lld %d %d %d %d %d\n", recs[i], datas[j], route, rank, ads, series, actual);
         ++rank_cases;
     }
+    /* 两个独立偏好都可单独隐藏圈子入口，关闭其中一个不覆盖另一个。 */
+    unsigned circle_setting_cases = 0;
+    for (int featuredFilter = 0; featuredFilter <= 1; ++featuredFilter)
+    for (int homeCircleHide = 0; homeCircleHide <= 1; ++homeCircleHide) {
+        const bool enabled = hg999_homeCircleFilterEnabled(featuredFilter, homeCircleHide);
+        assert(enabled == (bool)(featuredFilter || homeCircleHide));
+        assert(hg999_homeReasonMatchesEnabledFilter(53, 1, HG999HomeReasonCircle,
+                                                    false, enabled, false) == enabled);
+        assert(!hg999_homeReasonMatchesEnabledFilter(53, 1, HG999HomeReasonOther,
+                                                     false, enabled, false));
+        ++circle_setting_cases;
+    }
+
     /* 现场收藏月榜：分类无 videoId，与当前卡片的 primary reason 为同一对象。 */
     const bool monthly = hg999_homeReasonMatchesEnabledFilter(9, 1, HG999HomeReasonRank, true, false, false);
     assert(monthly && hg999_homeReasonBelongsToCard(false, false, true));
@@ -98,7 +111,7 @@ int main(int argc, char **argv) {
     pending = hg999_homePendingAfterRefreshBegins(pending, 2);
     pending |= 2; /* 原生刷新期间再次否决，保留新记账。 */
     assert(pending == 2);
-    printf("PASS production C: %u visibility, %u independent/master, %u recommendation filter combinations, %u restoration cases\n",
-           display_cases, setting_cases, rank_cases, restoration_cases);
+    printf("PASS production C: %u visibility, %u independent/master, %u recommendation filter combinations, %u circle-setting combinations, %u restoration cases\n",
+           display_cases, setting_cases, rank_cases, circle_setting_cases, restoration_cases);
     return 0;
 }

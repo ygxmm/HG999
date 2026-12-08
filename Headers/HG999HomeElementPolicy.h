@@ -16,6 +16,11 @@ typedef enum {
     HG999HomeReasonNoRoute,
 } HG999HomeReasonRoute;
 
+// 圈子入口可由旧广告过滤或首页专用开关独立隐藏。
+static inline bool hg999_homeCircleFilterEnabled(bool filterFeaturedAds, bool hideHomeCircle) {
+    return filterFeaturedAds || hideHomeCircle;
+}
+
 // 红果 7.4.7.32 的三类推荐横条复用同一显示入口，各自读取独立开关。
 static inline bool hg999_homeReasonMatchesEnabledFilter(
     int recType, long long dataType, HG999HomeReasonRoute route,

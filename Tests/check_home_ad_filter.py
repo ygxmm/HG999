@@ -6,6 +6,7 @@ layout = (root / "Hooks/HG999FullscreenLayout.xm").read_text(encoding="utf-8")
 setting = (root / "Sources/HG999FullscreenSetting.m").read_text(encoding="utf-8")
 page = (root / "Hooks/HG999SettingsPage.xm").read_text(encoding="utf-8")
 header = (root / "Headers/HG999Private.h").read_text(encoding="utf-8")
+interfaces = (root / "Headers/HG999NativeInterfaces.h").read_text(encoding="utf-8")
 workflow = (root / ".github/workflows/build.yml").read_text(encoding="utf-8")
 
 
@@ -101,21 +102,34 @@ reason_gate = body(home, "- (BOOL)shouldDisplayRcmdReasonView")
 reason_match = body(home, "static BOOL hg999_homeReasonMatchesFilters")
 circle_tab = body(home, "static BOOL hg999_homeHasCircleTab")
 reason_refresh = body(home, "static void hg999_refreshHomeElementOwner")
-checks["红果圈推广由短视频广告开关接入推荐横条的原生显示入口"] = (
+checks["圈子入口由旧广告或首页专用开关接入原生显示入口"] = (
     home.count("- (BOOL)shouldDisplayRcmdReasonView") == 1 and reason_gate.count("%orig") == 1
     and "filterCircle = hg999_isShortVideoAdFilterEnabled()" in reason_gate
+    and "hideCircle = hg999_hideHomeCircleEntryEnabled()" in reason_gate
+    and "hideRank || filterCircle || hideCircle || hideSeries" in reason_gate
     and "hg999_homeElementContextIsSelected(owner.vcContext)" in reason_gate
-    and "self.rcmdReasonModel, owner.videoDataModel, hideRank, filterCircle, hideSeries" in " ".join(reason_gate.split()))
+    and "self.rcmdReasonModel, owner.videoDataModel, hideRank, filterCircle, hideCircle, hideSeries" in " ".join(reason_gate.split()))
 checks["用同卡模型和圈子标签页区分普通演员资料入口"] = (
     'hg999_homeReasonBelongsToCard(' in reason_match
     and '[host isEqualToString:@"guest_profile"] && hg999_homeHasCircleTab(route)' in reason_match
+    and '(filterCircle || hideCircle)' in reason_match
+    and 'FQVShortVideoListVCDataModel *reasonDataModel = manager.model;' in home
+    and 'reasonDataModel.rcmdReasonModel != reasonModel' in home
+    and '((FQVShortVideoDataModel *)owner.videoDataModel).rcmdReasonModel != reasonModel' in home
+    and 'manager.model != owner.videoDataModel' not in home
     and 'hg999_homeReasonMatchesEnabledFilter(model.recType, model.dataType' in reason_match
     and all(token in circle_tab for token in ('route.queryItems', '@"hightlight_tab_type"',
                                               'if (found || ![item.value isEqualToString:@"7"])')))
+checks["推荐管理器模型声明遵循同版列表数据模型类型"] = (
+    "@interface FQVShortVideoListVCDataModel : NSObject" in interfaces
+    and "@interface FQVShortVideoDataModel : FQVShortVideoListVCDataModel" in interfaces
+    and "@property (nonatomic, strong) FQVShortVideoListVCDataModel *model;" in interfaces
+    and "@property (nonatomic, strong) SSShortVideoRcmdReasonModel *rcmdReasonModel;" in interfaces)
 checks["圈子推广和榜单共享推荐条布局刷新及待恢复位"] = (
     "old & HG999HomeReasonBit" in reason_refresh
     and "hg999_isShortVideoAdFilterEnabled()" in reason_refresh
-    and "hg999_homeReasonMatchesFilters(reason.rcmdReasonModel, owner.videoDataModel, NO, filterCircle, hideSeries)"
+    and "hg999_hideHomeCircleEntryEnabled()" in reason_refresh
+    and "hg999_homeReasonMatchesFilters(reason.rcmdReasonModel, owner.videoDataModel, NO, filterCircle, hideCircle, hideSeries)"
     in " ".join(reason_refresh.split())
     and reason_refresh.count("[above refreshRcmdReasonView]") == 1
     and "hg999_reload]" in body(setting, "static BOOL hg999_writeBooleanPreference")

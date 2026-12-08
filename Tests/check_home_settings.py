@@ -44,14 +44,15 @@ checks = {
         and "HG999HomeSettingsViewController alloc" in page
         and "HG999HomeSettingsViewController : HG999SettingsViewController" in header
         and '[self.navigationController pushViewController:page animated:YES]' in page,
-    "首页子页三行顺序为作者、榜单、系列剧横条":
+    "首页子页四行顺序为作者、榜单、系列剧、红果圈入口":
         "HG999HomeAuthorDeclarationOptionRow = 0" in home
         and "HG999HomeRankBannerOptionRow = 1" in home
         and "HG999HomeSeriesBannerOptionRow = 2" in home
-        and "HG999HomeOptionCount = HG999HomeSeriesBannerOptionRow + 1" in home
+        and "HG999HomeCircleEntryOptionRow = 3" in home
+        and "HG999HomeOptionCount = HG999HomeCircleEntryOptionRow + 1" in home
         and "return section == 0 ? HG999HomeOptionCount : 0;" in home
         and '@"隐藏作者声明"' in home and '@"隐藏榜单横条"' in home
-        and '@"隐藏系列剧横条"' in home
+        and '@"隐藏系列剧横条"' in home and '@"隐藏红果圈入口"' in home
         and "indexPath.row == HG999HomeOptionCount - 1" in home,
     "作者声明 AI 文字仍归同项并通过专用 gate 按所有首页视频处理":
         "shouldAddAiUsageView" in (ROOT / "Hooks/HG999HomeElements.xm").read_text(encoding="utf-8")
@@ -72,7 +73,9 @@ checks = {
         and "hg999_isHideHomeAuthorDeclarationEnabled()" in changed
         and "hg999_isHideHomeRankBannerEnabled()" in changed
         and "hg999_isHideHomeSeriesBannerEnabled()" in changed
+        and "hg999_isHideHomeCircleEntryEnabled()" in changed
         and "hg999_setHideHomeSeriesBannerEnabled(sender.isOn)" in changed
+        and "hg999_setHideHomeCircleEntryEnabled(sender.isOn)" in changed
         and "!sender.isOn" not in changed,
     "主开关或外部偏好重载在主队列调用统一刷新":
         "self.snapshot = hg999_readPreferences();" in reload
@@ -84,7 +87,8 @@ checks = {
 
 for suffix, key in (("AuthorDeclaration", "hide_home_author_declaration"),
                     ("RankBanner", "hide_home_rank_banner"),
-                    ("SeriesBanner", "hide_home_series_follow_banner")):
+                    ("SeriesBanner", "hide_home_series_follow_banner"),
+                    ("CircleEntry", "hide_home_circle_entry")):
     raw = "hg999_isHideHome" + suffix + "Enabled"
     effective = "hg999_hideHome" + suffix + "Enabled"
     setter = "hg999_setHideHome" + suffix + "Enabled"
@@ -117,7 +121,7 @@ checks["刷新接口以 C linkage 在唯一声明头公开"] = (
 class HomeSettingsModel:
     """与上方源码契约绑定的串行事件模型，不执行 Objective-C/UIKit。"""
     keys = ("hide_home_author_declaration", "hide_home_rank_banner",
-            "hide_home_series_follow_banner")
+            "hide_home_series_follow_banner", "hide_home_circle_entry")
 
     def __init__(self, values=None):
         self.disk = dict(values or {})
@@ -147,41 +151,49 @@ class HomeSettingsModel:
         self.refreshes += 1
 
 
-for master, author, rank, series in product((False, True), repeat=4):
+for master, author, rank, series, circle in product((False, True), repeat=5):
     model = HomeSettingsModel(dict(zip(("enabled",) + HomeSettingsModel.keys,
-                                       (master, author, rank, series))))
-    checks[f"主开关={master} 作者={author} 榜单={rank} 系列={series} 真值表"] = (
-        tuple(model.effective(row) for row in range(3)) ==
-        (master and author, master and rank, master and series))
+                                       (master, author, rank, series, circle))))
+    checks[f"主开关={master} 作者={author} 榜单={rank} 系列={series} 红果圈={circle} 真值表"] = (
+        tuple(model.effective(row) for row in range(4)) ==
+        (master and author, master and rank, master and series, master and circle))
+defaults = HomeSettingsModel()
+checks["四个设置默认关闭"] = not any(defaults.raw(row) for row in range(4))
 model = HomeSettingsModel({"video_fullscreen_tab_bar_transparent": True})
-checks["升级旧全屏开启值不打开任一首页开关"] = not any(model.raw(row) for row in range(3))
+checks["升级旧全屏开启值不打开任一首页开关"] = not any(model.raw(row) for row in range(4))
 model.set(0, True)
-checks["只开作者声明不影响榜单、系列与旧键"] = (
-    model.raw(0) and not model.raw(1) and not model.raw(2)
+checks["只开作者声明不影响榜单、系列、圈子与旧键"] = (
+    model.raw(0) and not any(model.raw(row) for row in (1, 2, 3))
     and model.disk["video_fullscreen_tab_bar_transparent"])
+circle_only = HomeSettingsModel()
+circle_only.set(3, True)
+checks["只开红果圈入口不影响作者、榜单与系列"] = (
+    circle_only.raw(3) and not any(circle_only.raw(row) for row in (0, 1, 2)))
 model.set(1, True)
 model.set(2, True)
+model.set(3, True)
 model.set(0, False)
-checks["关闭作者声明不改变榜单和系列横条"] = (
-    not model.raw(0) and model.raw(1) and model.raw(2))
+checks["关闭作者声明不改变榜单、系列与红果圈入口"] = (
+    not model.raw(0) and all(model.raw(row) for row in (1, 2, 3)))
 old_disk, old_refreshes = dict(model.disk), model.refreshes
-checks["写入失败回滚且不改磁盘、不刷新"] = (
-    model.set(2, False, save_ok=False) == (False, True)
+checks["圈子写入失败回滚且不改磁盘、不刷新"] = (
+    model.set(3, False, save_ok=False) == (False, True)
     and model.disk == old_disk and model.refreshes == old_refreshes)
 model.reload_master(False)
-checks["主开关关闭停用效果但保留三项原始开关"] = (
-    all(model.raw(row) for row in (1, 2))
-    and not any(model.effective(row) for row in range(3)))
+checks["主开关关闭停用效果但保留四项原始开关"] = (
+    all(model.raw(row) for row in (1, 2, 3))
+    and not any(model.effective(row) for row in range(4)))
 model.reload_master(True)
-checks["主开关重新开启恢复各项保留状态"] = (
-    not model.effective(0) and model.effective(1) and model.effective(2))
+checks["主开关重新开启恢复四项保留状态"] = (
+    not model.effective(0) and all(model.effective(row) for row in (1, 2, 3)))
 reopened = HomeSettingsModel(model.disk)
-checks["重新加载后三个键保持各自状态"] = (
-    not reopened.raw(0) and reopened.raw(1) and reopened.raw(2))
+checks["重新加载后四个键保持各自状态"] = (
+    not reopened.raw(0) and all(reopened.raw(row) for row in (1, 2, 3)))
 invalid = HomeSettingsModel({HomeSettingsModel.keys[0]: "YES",
                              HomeSettingsModel.keys[1]: [],
-                             HomeSettingsModel.keys[2]: "on"})
-checks["错误类型不被当成开启"] = not any(invalid.raw(row) for row in range(3))
+                             HomeSettingsModel.keys[2]: "on",
+                             HomeSettingsModel.keys[3]: "YES"})
+checks["错误类型不被当成开启"] = not any(invalid.raw(row) for row in range(4))
 
 for name, passed in checks.items():
     print(("PASS" if passed else "FAIL"), name)

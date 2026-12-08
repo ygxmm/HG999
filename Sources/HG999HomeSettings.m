@@ -3,7 +3,8 @@
 static const NSInteger HG999HomeAuthorDeclarationOptionRow = 0;
 static const NSInteger HG999HomeRankBannerOptionRow = 1;
 static const NSInteger HG999HomeSeriesBannerOptionRow = 2;
-static const NSInteger HG999HomeOptionCount = HG999HomeSeriesBannerOptionRow + 1;
+static const NSInteger HG999HomeCircleEntryOptionRow = 3;
+static const NSInteger HG999HomeOptionCount = HG999HomeCircleEntryOptionRow + 1;
 
 @implementation HG999HomeSettingsViewController
 
@@ -33,6 +34,8 @@ static const NSInteger HG999HomeOptionCount = HG999HomeSeriesBannerOptionRow + 1
         saved = hg999_setHideHomeRankBannerEnabled(sender.isOn);
     } else if (sender.tag == HG999HomeSeriesBannerOptionRow) {
         saved = hg999_setHideHomeSeriesBannerEnabled(sender.isOn);
+    } else if (sender.tag == HG999HomeCircleEntryOptionRow) {
+        saved = hg999_setHideHomeCircleEntryEnabled(sender.isOn);
     } else {
         [self.tableView reloadData];
         return;
@@ -44,8 +47,10 @@ static const NSInteger HG999HomeOptionCount = HG999HomeSeriesBannerOptionRow + 1
             enabled = hg999_isHideHomeAuthorDeclarationEnabled();
         } else if (sender.tag == HG999HomeRankBannerOptionRow) {
             enabled = hg999_isHideHomeRankBannerEnabled();
-        } else {
+        } else if (sender.tag == HG999HomeSeriesBannerOptionRow) {
             enabled = hg999_isHideHomeSeriesBannerEnabled();
+        } else {
+            enabled = hg999_isHideHomeCircleEntryEnabled();
         }
         [sender setOn:enabled animated:YES];
     }
@@ -78,8 +83,10 @@ static const NSInteger HG999HomeOptionCount = HG999HomeSeriesBannerOptionRow + 1
         cell.textLabel.text = @"隐藏作者声明";
     } else if (indexPath.row == HG999HomeRankBannerOptionRow) {
         cell.textLabel.text = @"隐藏榜单横条";
-    } else {
+    } else if (indexPath.row == HG999HomeSeriesBannerOptionRow) {
         cell.textLabel.text = @"隐藏系列剧横条";
+    } else {
+        cell.textLabel.text = @"隐藏红果圈入口";
     }
 
     UISwitch *toggle = [cell.accessoryView isKindOfClass:UISwitch.class]
@@ -99,8 +106,10 @@ static const NSInteger HG999HomeOptionCount = HG999HomeSeriesBannerOptionRow + 1
         enabled = hg999_isHideHomeAuthorDeclarationEnabled();
     } else if (indexPath.row == HG999HomeRankBannerOptionRow) {
         enabled = hg999_isHideHomeRankBannerEnabled();
-    } else {
+    } else if (indexPath.row == HG999HomeSeriesBannerOptionRow) {
         enabled = hg999_isHideHomeSeriesBannerEnabled();
+    } else {
+        enabled = hg999_isHideHomeCircleEntryEnabled();
     }
     [toggle setOn:enabled animated:NO];
     return cell;
@@ -115,7 +124,7 @@ static const NSInteger HG999HomeOptionCount = HG999HomeSeriesBannerOptionRow + 1
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return section == 0 ? @"三个开关独立保存，默认关闭。开启作者声明项会隐藏当前选中首页列表中所有视频卡片的 AI 声明，不限当前播放作品或提示文案；榜单与系列条各自独立。关闭后按原生状态恢复；插件主开关关闭时均不生效。" : nil;
+    return section == 0 ? @"四个开关独立保存，默认关闭。开启作者声明项会隐藏当前选中首页列表中所有视频卡片的 AI 声明，不限当前播放作品或提示文案；榜单横条、系列剧横条及红果圈入口各自独立。关闭后按原生状态恢复；插件主开关关闭时均不生效。" : nil;
 }
 
 @end
