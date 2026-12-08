@@ -877,8 +877,12 @@ static BOOL hg999_placeholderRecordMatchesBinding(HG999PlaceholderCanvasRecord *
         record.handoffModel != binding.model || !hg999_playerRenderBindingMatches(binding) ||
         hg999_playerRenderBinding(binding.player) != binding ||
         hg999_playerRenderBinding(binding.owner) != binding) return NO;
-    return hg999_playerSurface(binding.player) == record.renderer &&
-        hg999_playerContainer(binding.player) == record.container;
+    UIView *renderer = hg999_playerSurface(binding.player);
+    UIView *container = hg999_playerContainer(binding.player);
+    // getter 暂时为空不等于已换新对象：仍可按确切 binding 归还自己写的 cache，
+    // frame 恢复另外核查非空对象和父链；一旦读到不同新对象则拒绝旧来源。
+    return (!renderer || renderer == record.renderer) &&
+        (!container || container == record.container);
 }
 
 // 未交接时必须仍是同一个原生占位 Context/模型和外层挂载，不能按旧缓存值猜所有权。

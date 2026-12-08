@@ -33,6 +33,7 @@ checks={
  '弱列表释放不能以nil等于nil保留':all(t in restore for t in ['record.list && record.context && record.window','hg999_placeholderRecordStillOwned(record, NO)']),
  '正式绑定未apply时关态通知也走统一退役':all(t in restore for t in ['hg999_placeholderRecordMatchesBinding(record, binding)','hg999_refreshPendingPlaceholderBinding(binding, leavingList != nil)']) and 'hg999_coordinateCellPlayerRender(owner, leaving, NO)' in body('static void hg999_refreshPendingPlaceholderBinding(HG999PlayerRenderBinding *binding, BOOL leaving) {'),
  '首次恢复与应用共用window和surface归属门': 'hg999_placeholderRecordMatchesBinding(pending, binding)' in retire and all(t in handoff for t in ['!record.list','!record.window','record.window != binding.homeWindow','record.renderer','record.container','hg999_playerRenderBinding(binding.owner) != binding']),
+ '表面暂不可读时归还同绑定缓存但不回放不存在的frame':all(t in handoff for t in ['!renderer || renderer == record.renderer','!container || container == record.container']) and all(t in retire for t in ['hg999_playerContainer(player) == pending.container','hg999_playerSurface(player) == pending.renderer']),
  '占位代次和正式接收者必须双向有效':all(t in owned for t in ['placeholderContext.placeholderPlayer != player','placeholderContext.placeholderVideoDataModel != record.placeholderModel','placeholderContext.invalidated','placeholderContext.didFinish','!handoff','player.superview != record.playerParent']) and all(t in handoff for t in ['record.handoffCell != binding.owner','record.handoffModel != binding.model']) and 'sourceRecord.handoffCell = self' in bind and 'sourceRecord.handoffModel = model' in bind,
  '原生记录归属是弱引用而非按模型指针假设交接':all(t in src for t in ['HG999PlaceholderCanvasRecord','NSHashTable<HG999PlaceholderCanvasRecord *>','weakObjectsHashTable']) and 'placeholderVideoDataModel' in head,
 }
@@ -40,6 +41,9 @@ for k,v in checks.items():print('PASS' if v else 'FAIL',k)
 if not all(checks.values()):raise SystemExit(1)
 structs=src[src.index('typedef struct {\n    CGRect playerCache;'):src.index('} HG999PlayerRects;')+len('} HG999PlayerRects;')]
 production=''.join(definition(s) for s in ['static CGRect hg999_originalPlayerRect(','static CGRect hg999_fullscreenRenderRect(','static CGRect hg999_homePlaceholderCanvasRect(','static HG999PlayerRects hg999_baselineFromPlaceholderCanvas('])
+surface_return=handoff[handoff.rfind('return (!renderer'):].strip()
+assert surface_return.startswith('return (!renderer') and surface_return.endswith(';')
+production += 'typedef struct {void *renderer,*container;} SourceSurface;\nstatic int reconcileSurface(void *renderer,void *container,SourceSurface record){'+surface_return+'}\n'
 c='''#include <assert.h>
 #include <math.h>
 typedef int BOOL;
@@ -49,6 +53,10 @@ typedef struct {CGPoint origin;CGSize size;} CGRect;
 static CGRect CGRectMake(double x,double y,double w,double h){return (CGRect){{x,y},{w,h}};}
 static int CGRectEqualToRect(CGRect a,CGRect b){return a.origin.x==b.origin.x&&a.origin.y==b.origin.y&&a.size.width==b.size.width&&a.size.height==b.size.height;}
 '''+structs+'\n'+production+'''int main(void){
+char oldRenderer,newRenderer,oldContainer,newContainer;
+SourceSurface surface={&oldRenderer,&oldContainer};
+void *renderers[]={0,&oldRenderer,&newRenderer},*containers[]={0,&oldContainer,&newContainer};
+for(int r=0;r<3;r++)for(int k=0;k<3;k++)assert(reconcileSurface(renderers[r],containers[k],surface)==(r<2&&k<2));
 CGRect native=CGRectMake(0,0,393,762),vp=CGRectMake(0,0,393,852);
 assert(CGRectEqualToRect(hg999_homePlaceholderCanvasRect(native,vp,1),vp));
 assert(CGRectEqualToRect(hg999_homePlaceholderCanvasRect(native,vp,0),native));
