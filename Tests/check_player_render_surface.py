@@ -45,7 +45,7 @@ render_policy = body("static CGRect hg999_fullscreenRenderRect(")
 control_policy = body("static CGRect hg999_playerControlRect(")
 restore_policy = body("static BOOL hg999_shouldRestorePlayerControlRect(")
 landscape_policy = body("static CGFloat hg999_landscapeControlHeightLimit(")
-landscape_route = body("static CGFloat hg999_homeLandscapeControlHeight(")
+landscape_route = body("static CGFloat hg999_homeNonPortraitControlHeight(")
 owned_control = body("static BOOL hg999_ownsPlayerControlFrame(")
 policy = body("static CGRect hg999_originalPlayerRect(")
 scope = body("static UIViewController *hg999_fullscreenHomeListForCell(")
@@ -111,13 +111,13 @@ checks = {
         and "hg999_videoPlayerCellIsPortrait" not in scope
         and "homeList = forceRestore ? nil : hg999_fullscreenHomeListForCell(cellView)" in coordinate
         and re.search(r"homeList\s*&&\s*hg999_videoPlayerCellIsPortrait\(cellView\)", coordinate) is not None,
-    "横屏控件只在原生同窗底栏和当前卡片归属都确认时限高": bool(landscape_policy)
+    "横版及方形控件只在原生同窗底栏和当前卡片归属都确认时限高": bool(landscape_policy)
         and all(token in landscape_route for token in (
             "cell.listVCContext", "listPlayer.currentVideoDataModel", "[listPlayer isFullScreen]",
-            "hg999_videoModelSize(model", "width > height", "root.customTabBar", "bar.window != window",
+            "hg999_videoModelSize(model", "width >= height", "root.customTabBar", "bar.window != window",
             "[bar convertRect:bar.bounds toView:parent]", "[collection convertRect:nativeViewport toView:parent]",
             "hg999_landscapeControlHeightLimit"))
-        and "hg999_homeLandscapeControlHeight(" in cell_reconcile
+        and "hg999_homeNonPortraitControlHeight(" in cell_reconcile
         and cell_reconcile.count("hg999_applyPlayerControlGeometry(") == 1,
     "控制根重排用尚属本次写入的原生基线，换作品不恢复旧几何": all(token in owned_control for token in (
             "state.model == model", "state.owner == cellView", "controlView.superview == state.superview",

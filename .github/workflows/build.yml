@@ -125,6 +125,9 @@ jobs:
       - name: 核验首页预挂窗画布与所属根窗口
         run: python3 Tests/check_home_premount_canvas.py
 
+      - name: 核验方形视频控件底部边界与恢复
+        run: python3 Tests/check_square_video_controls.py
+
       - name: Verify individual tab hiding and centered layout
         run: python3 Tests/check_tabbar_items.py
 

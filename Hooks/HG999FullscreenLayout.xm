@@ -2084,7 +2084,7 @@ static CGFloat hg999_landscapeControlHeightLimit(CGRect nativeControl, CGRect ba
     return limit > 0.0 ? limit : 0.0;
 }
 
-static CGFloat hg999_homeLandscapeControlHeight(
+static CGFloat hg999_homeNonPortraitControlHeight(
     UIViewController *listController, FQVShortVideoPlayerCellView *cell, UIView *controlView,
     FQVShortVideoDataModel *model, CGRect nativeControl, CGFloat originalHeight) {
     FQVShortVideoListPlayer *listPlayer = hg999_listPlayerForController(listController);
@@ -2095,8 +2095,9 @@ static CGFloat hg999_homeLandscapeControlHeight(
         ![listPlayer respondsToSelector:@selector(isFullScreen)] || [listPlayer isFullScreen]) {
         return 0.0;
     }
+    // 方形与横版都不扩画面，但控件仍须保留原生底部边界，不能让等宽高漏过两条分支。
     double width = 0.0, height = 0.0;
-    if (!hg999_videoModelSize(model, &width, &height) || !(width > height)) {
+    if (!hg999_videoModelSize(model, &width, &height) || !(width >= height)) {
         return 0.0;
     }
 
@@ -2259,7 +2260,7 @@ static void hg999_reconcilePlayerCellControls(UIView *cellView) {
             baseline = hg999_ownsPlayerControlFrame(state, cellView, controlView, model)
                 ? state.baseline : controlView.frame;
             heightLimit = hg999_videoPlayerCellIsPortrait(cellView) ? originalHeight :
-                hg999_homeLandscapeControlHeight(listController, (FQVShortVideoPlayerCellView *)cellView,
+                hg999_homeNonPortraitControlHeight(listController, (FQVShortVideoPlayerCellView *)cellView,
                                                     controlView, model, baseline, originalHeight);
         }
         if (heightLimit > 0.0) {
