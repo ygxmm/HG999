@@ -131,6 +131,9 @@ jobs:
       - name: 核验观看页滑集返回时首页控件快照保持
         run: python3 Tests/check_home_viewer_return_controls.py
 
+      - name: 核验真实回收后新卡绑定与当前模型暂空
+        run: python3 Tests/check_home_control_rebind.py
+
       - name: Verify individual tab hiding and centered layout
         run: python3 Tests/check_tabbar_items.py
 

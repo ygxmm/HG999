@@ -50,7 +50,7 @@ checks = {
         'controlView.window', 'controlView.superview', 'ancestor = ancestor.superview',
         'cell.vPlayerControlView == control', 'cell.window == control.window',
         'control.videoDataModel == cell.model', 'control.listVCContext == context',
-        'FQVShortVideoListPlayer', 'cell.model == listPlayer.currentVideoDataModel'))
+        'FQVShortVideoListPlayer', 'hg999_homeControlCellMatchesList(listPlayer.viewController, cell, control, cell.model)'))
         and not any(token in owner for token in ('objc_setAssociatedObject', 'playerRenderBinding')),
     '全屏退出只处理原上下文当前首页，不通过延迟捕获旧模型': all(token in exit_body for token in (
         'context != self.listVCContext', 'list.listPlayer != listPlayer',

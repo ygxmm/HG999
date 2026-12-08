@@ -2084,6 +2084,45 @@ static CGFloat hg999_landscapeControlHeightLimit(CGRect nativeControl, CGRect ba
     return limit > 0.0 ? limit : 0.0;
 }
 
+// currentVideoDataModel 在原生回屏重载期间可能暂空；非空时仍必须精确匹配。
+static BOOL hg999_homeControlModelAllowed(BOOL hasCurrent, BOOL matchesCurrent,
+                                            BOOL stableVisibleBinding) {
+    return hasCurrent ? matchesCurrent : stableVisibleBinding;
+}
+
+static BOOL hg999_homeControlCellMatchesList(UIViewController *list,
+    FQVShortVideoPlayerCellView *cell, UIView *controlView, FQVShortVideoDataModel *model) {
+    FQVShortVideoListPlayer *player = hg999_listPlayerForController(list);
+    FQVShortVideoVPlayerControlView *control = (FQVShortVideoVPlayerControlView *)controlView;
+    if (![NSThread isMainThread] || !player || !cell || !model || !control ||
+        ![player respondsToSelector:@selector(currentVideoDataModel)] ||
+        ![cell respondsToSelector:@selector(listVCContext)] || cell.listVCContext != player ||
+        cell.model != model || model.cellView != cell || cell.vPlayerControlView != control ||
+        control.videoDataModel != model || control.listVCContext != (id)player || player.isFullScreen) return NO;
+    FQVShortVideoDataModel *current = player.currentVideoDataModel;
+    BOOL stableVisibleBinding = NO;
+    if (!current && !model.isEpisodeModel && hg999_fullscreenHomeListForCell(cell) == list) {
+        UICollectionView *collection = hg999_videoCollectionForList(list);
+        IGListAdapter *adapter = (IGListAdapter *)collection.dataSource;
+        UIWindow *window = cell.window;
+        if (window && control.window == window && collection.window == window &&
+            !collection.hidden && collection.alpha > 0.01 && !collection.isTracking &&
+            !collection.isDragging && !collection.isDecelerating &&
+            [adapter isKindOfClass:objc_lookUpClass("IGListAdapter")] &&
+            adapter.collectionView == collection && adapter.viewController == list &&
+            [adapter respondsToSelector:@selector(isInUpdateBlock)] && !adapter.isInUpdateBlock &&
+            [adapter respondsToSelector:@selector(sectionForObject:)] &&
+            [adapter respondsToSelector:@selector(objectAtSection:)]) {
+            long long section = [adapter sectionForObject:model];
+            stableVisibleBinding = section >= 0 && section < [collection numberOfSections] &&
+                [adapter objectAtSection:section] == model &&
+                [collection numberOfItemsInSection:section] == 1 && collection.visibleCells.count == 1 &&
+                [cell isDescendantOfView:collection] && hg999_homeOuterVisibilityMatches(collection, model);
+        }
+    }
+    return hg999_homeControlModelAllowed(current != nil, current == model, stableVisibleBinding);
+}
+
 static CGFloat hg999_homeNonPortraitControlHeight(
     UIViewController *listController, FQVShortVideoPlayerCellView *cell, UIView *controlView,
     FQVShortVideoDataModel *model, CGRect nativeControl, CGFloat originalHeight) {
@@ -2091,7 +2130,7 @@ static CGFloat hg999_homeNonPortraitControlHeight(
     if (!listPlayer || ![cell respondsToSelector:@selector(listVCContext)] ||
         cell.listVCContext != listPlayer ||
         ![listPlayer respondsToSelector:@selector(currentVideoDataModel)] ||
-        listPlayer.currentVideoDataModel != model ||
+        !hg999_homeControlCellMatchesList(listController, cell, controlView, model) ||
         ![listPlayer respondsToSelector:@selector(isFullScreen)] || [listPlayer isFullScreen]) {
         return 0.0;
     }
@@ -2458,8 +2497,8 @@ static FQVShortVideoPlayerCellView *hg999_mountedCellForPlayerControl(UIView *co
         FQVShortVideoListPlayer *listPlayer = context;
         FQVShortVideoVPlayerControlView *control = (FQVShortVideoVPlayerControlView *)controlView;
         return cell.vPlayerControlView == control && cell.window == control.window &&
-            cell.model && cell.model == listPlayer.currentVideoDataModel &&
-            control.videoDataModel == cell.model && control.listVCContext == context ? cell : nil;
+            control.videoDataModel == cell.model && control.listVCContext == context &&
+            hg999_homeControlCellMatchesList(listPlayer.viewController, cell, control, cell.model) ? cell : nil;
     }
     return nil;
 }
@@ -2487,16 +2526,16 @@ void hg999_reconcileHomeControlsOnRootAppearance(SSTabBarController *root) {
         feed.presentedViewController || list.presentedViewController) return;
     FQVShortVideoListPlayer *player = hg999_listPlayerForController(list);
     UICollectionView *collection = hg999_videoCollectionForList(list);
-    FQVShortVideoDataModel *model = player.currentVideoDataModel;
     if (!player || player.isFullScreen ||
-        ![model isKindOfClass:objc_lookUpClass("FQVShortVideoDataModel")] || model.isEpisodeModel ||
         collection.window != window || collection.isTracking || collection.isDragging ||
         collection.isDecelerating) return;
     NSArray<UICollectionViewCell *> *visible = collection.visibleCells;
     FQVShortVideoCell *outer = (FQVShortVideoCell *)visible.firstObject;
     if (visible.count != 1 || ![outer isKindOfClass:objc_lookUpClass("FQVShortVideoCell")] ||
-        outer.model != model || outer.superview != collection || outer.window != window ||
+        outer.superview != collection || outer.window != window ||
         outer.hidden || outer.alpha <= 0.01) return;
+    FQVShortVideoDataModel *model = outer.model;
+    if (![model isKindOfClass:objc_lookUpClass("FQVShortVideoDataModel")] || model.isEpisodeModel) return;
     FQVShortVideoPlayerCellView *cell = model.cellView;
     if (![cell isKindOfClass:objc_lookUpClass("FQVShortVideoPlayerCellView")] ||
         ![cell isDescendantOfView:outer] || cell.hidden || cell.alpha <= 0.01 ||

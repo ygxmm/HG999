@@ -113,7 +113,7 @@ checks = {
         and re.search(r"homeList\s*&&\s*hg999_videoPlayerCellIsPortrait\(cellView\)", coordinate) is not None,
     "横版及方形控件只在原生同窗底栏和当前卡片归属都确认时限高": bool(landscape_policy)
         and all(token in landscape_route for token in (
-            "cell.listVCContext", "listPlayer.currentVideoDataModel", "[listPlayer isFullScreen]",
+            "cell.listVCContext", "hg999_homeControlCellMatchesList(listController, cell, controlView, model)", "[listPlayer isFullScreen]",
             "hg999_videoModelSize(model", "width >= height", "root.customTabBar", "bar.window != window",
             "[bar convertRect:bar.bounds toView:parent]", "[collection convertRect:nativeViewport toView:parent]",
             "hg999_landscapeControlHeightLimit"))

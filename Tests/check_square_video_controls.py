@@ -82,7 +82,7 @@ controls=body('static void hg999_reconcilePlayerCellControls(')
 checks={
  '唯一非竖版入口替换旧横版入口':src.count(new)==1 and 'hg999_homeLandscapeControlHeight(' not in src,
  '方形与横版只改控件而非扩大播放器方向':gate[1].replace(' ','')=='width>=height' and 'height > width' in body('static BOOL hg999_videoSizeIsPortrait('),
- '原列表模型上下文系统全屏及同窗父链门不放宽':all(t in route for t in ['cell.listVCContext != listPlayer','listPlayer.currentVideoDataModel != model','[listPlayer isFullScreen]','controlView.window != window','root.viewIfLoaded.window != window','bar.window != window','parent != cell','[cell isDescendantOfView:collection]']),
+ '原列表模型上下文系统全屏及同窗父链门不放宽':all(t in route for t in ['cell.listVCContext != listPlayer','hg999_homeControlCellMatchesList(listController, cell, controlView, model)','[listPlayer isFullScreen]','controlView.window != window','root.viewIfLoaded.window != window','bar.window != window','parent != cell','[cell isDescendantOfView:collection]']) and 'return hasCurrent ? matchesCurrent : stableVisibleBinding;' in body('static BOOL hg999_homeControlModelAllowed('),
  '同一控件唯一写入器保留真实762和原生底栏边界':src.count('static void hg999_applyPlayerControlGeometry(')==1 and controls.count('hg999_applyPlayerControlGeometry(')==2 and 'if (nativeReset)' in controls and 'hg999_savedNativeViewportHeight(listController)' in controls and 'hg999_homeNonPortraitControlHeight(' in controls and '[collection convertRect:nativeViewport toView:parent]' in route,
  '回归接入CI': 'python3 Tests/check_square_video_controls.py' in (root/'.github/workflows/build.yml').read_text(),
 }
