@@ -118,7 +118,8 @@ checks = {
             "[bar convertRect:bar.bounds toView:parent]", "[collection convertRect:nativeViewport toView:parent]",
             "hg999_landscapeControlHeightLimit"))
         and "hg999_homeLandscapeControlHeight(" in cell_reconcile
-        and cell_reconcile.count("hg999_applyPlayerControlGeometry(") == 1,
+        and cell_reconcile.count("hg999_applyPlayerControlGeometry(") == 2
+        and "if (nativeReset)" in cell_reconcile,
     "控制根重排用尚属本次写入的原生基线，换作品不恢复旧几何": all(token in owned_control for token in (
             "state.model == model", "state.owner == cellView", "controlView.superview == state.superview",
             "hg999_shouldRestorePlayerControlRect(state.cellBounds, cellView.bounds"))
