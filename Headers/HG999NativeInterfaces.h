@@ -290,7 +290,13 @@ static inline SSTabBarController *hg999_rootTabBarController(void) {
 @property (nonatomic, strong) UIViewController<FQVShortVideoListViewControllerProtocol> *listViewController;
 @end
 
+@class FQVShortVideoListVCPlayerComponent;
+@class FQVShortVideoListPlayerPlaceholderComponent;
+@class FQVShortVideoPlayerPlaceholderContext;
+
 @interface FQVShortVideoListPlayer : NSObject
+@property (nonatomic, strong) FQVShortVideoListVCPlayerComponent *playerComponent;
+@property (nonatomic, strong) FQVShortVideoListPlayerPlaceholderComponent *playerPlaceholderComponent;
 @property (nonatomic, readonly, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) FQVShortVideoListVCScrollComponent *scrollComponent;
 @property (nonatomic, strong) FQVShortVideoListVCUIComponent *uiComponent;
@@ -309,6 +315,22 @@ static inline SSTabBarController *hg999_rootTabBarController(void) {
 
 @interface FQVShortVideoListVCComponent : NSObject
 @property (nonatomic, weak) id<FQVShortVideoListVCContext> listVCContext;
+@end
+
+// 7.4.7.32 原始头及 PID11191 实际派发；仅声明本次使用的占位画布入口。
+@interface FQVShortVideoListVCPlayerComponent : FQVShortVideoListVCComponent
+- (CGRect)videoPlayerViewFrameWithModel:(id)model sourcePlayer:(id)player inheritedOriginY:(id)originY;
+@end
+
+@interface FQVShortVideoPlayerPlaceholderContext : NSObject
+@property (nonatomic, strong) FQVPlayer *placeholderPlayer;
+@property (nonatomic, strong) FQVShortVideoDataModel *placeholderVideoDataModel;
+@property (nonatomic, assign) BOOL invalidated;
+@property (nonatomic, assign) BOOL didFinish;
+@end
+
+@interface FQVShortVideoListPlayerPlaceholderComponent : FQVShortVideoListVCComponent
+@property (nonatomic, strong) FQVShortVideoPlayerPlaceholderContext *placeholderContext;
 @end
 
 @interface FQVShortVideoListVCLandscapeComponent : FQVShortVideoListVCComponent

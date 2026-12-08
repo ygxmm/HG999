@@ -203,7 +203,7 @@ surface_helpers = functions_matching(lambda n, b, f:
     "hg999_playerContainer(playerView)" in b and "hg999_playerSurface(playerView)" in b
     and "needsChange" in b and "HG999PlayerRenderGeometry new" in b)
 clear_helpers = functions_matching(lambda n, b, f:
-    "objc_setAssociatedObject" in b and re.search(
+    "hg999_playerRenderBindingKey" in b and "objc_setAssociatedObject" in b and re.search(
         r"objc_setAssociatedObject\s*\([\s\S]*?,\s*nil\s*,\s*OBJC_ASSOCIATION_", b))
 retire_helpers = functions_matching(lambda n, b, f:
     "@try" in b and "@finally" in b and "binding.recycling = YES" in b
@@ -234,10 +234,11 @@ check("surface 暂缺仍保留弱绑定与晚回调资格",
           and not any(name + "(" in body for name, _, _ in clear_helpers + retire_helpers)
           for _, body, _ in surface_helpers),
       "缺 surface 时只应跳过 apply，不得清除 binding")
-check("无 hasApplied 前置且无变化时不建快照",
+check("无来源且无变化时不建快照；占位来源必须接收原生基线",
       bool(coordinator) and not any("hasApplied" in body for _, body, _ in bind_helpers)
       and bool(surface_helpers) and all(
-          re.search(r"if\s*\(\s*!needsChange\s*&&\s*!state\s*\)\s*\{\s*return;\s*\}", body)
+          re.search(r"if\s*\(\s*!needsChange\s*&&\s*!state\s*&&\s*!sourceRecord\s*\)\s*\{\s*return;\s*\}", body)
+          and "hg999_baselineFromPlaceholderCanvas" in body
           and body.find("!needsChange && !state") < body.find("HG999PlayerRenderGeometry new")
           and body.find("binding.geometry = state") < body.rfind("if (!needsChange)")
           and ("hasApplied" not in body or body.find("hasApplied") > body.find("if (!needsChange)"))

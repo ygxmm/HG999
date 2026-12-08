@@ -119,6 +119,9 @@ jobs:
       - name: 核验临时重挂、真退出与离窗关闭的生命周期
         run: python3 Tests/check_home_render_lifetime.py
 
+      - name: 核验占位首次画布与原生来源交接恢复
+        run: python3 Tests/check_home_placeholder_canvas.py
+
       - name: Verify individual tab hiding and centered layout
         run: python3 Tests/check_tabbar_items.py
 

@@ -63,11 +63,12 @@ checks = {
         ordered(coordinate, "hg999_bindPlayerRender(cellView, mediaContainer, playerView)",
                 "hg999_applyBoundPlayerRenderGeometry(binding, playerLayoutCompleted)")
         and ordered(apply, "hg999_playerContainer(playerView)", "hg999_playerSurface(playerView)"),
-    "完全匹配时不创建可选几何快照但保留弱归属":
-        ordered(apply, "if (!needsChange && !state)", "state = [HG999PlayerRenderGeometry new]",
+    "无来源且完全匹配时不建快照；占位来源几何仍保留恢复基线":
+        ordered(apply, "if (!needsChange && !state && !sourceRecord)", "state = [HG999PlayerRenderGeometry new]",
                 "if (!needsChange)", "mediaContainer.frame = cellView.bounds")
+        and "hg999_baselineFromPlaceholderCanvas" in apply
         and "objc_setAssociatedObject(cellView, &hg999_playerRenderBindingKey" in binding_helper,
-    "先读取六项原生几何再调整外层": ordered(apply, "HG999PlayerRects current", "state.baseline = current", "mediaContainer.frame = cellView.bounds"),
+    "先读取六项原生几何并吸收真实来源，再调整外层": ordered(apply, "HG999PlayerRects current", "state.baseline = sourceRecord ?", "mediaContainer.frame = cellView.bounds"),
     "先同步缓存，再让实际视频容器与渲染视图布局": ordered(
         apply, "hg999_writePlayerCaches(", "[(FQVPlayer *)playerView updatePlayerLayout]",
         "containerView.frame = targetFrame", "[containerView layoutIfNeeded]", "[renderView layoutIfNeeded]"),

@@ -13,6 +13,8 @@ static char hg999_recyclingPlayerCellKey;
 static char hg999_playerRenderBindingKey;
 static char hg999_playerRenderGuardKey;
 static char hg999_shortVideoAdAppliedStateKey;
+static char hg999_placeholderCanvasRecordKey;
+static void hg999_refreshPlaceholderCanvasRecords(UIViewController *leavingList);
 
 static BOOL hg999_reloadShortVideoAdSectionsInList(UIViewController *listController);
 static void hg999_refreshShortVideoAdSectionsIfNeeded(UIViewController *listController);
@@ -494,6 +496,7 @@ static void hg999_updateVideoListViewport(UIViewController *listController) {
     // 导航栈已离开此列表后，收回其可见 cell 的插件几何；旧 owner 不再保留快照。
     hg999_refreshVisiblePlayerRenderCells((UIViewController *)self);
     hg999_refreshDetachedHomeBindings((UIViewController *)self);
+    hg999_refreshPlaceholderCanvasRecords((UIViewController *)self);
 }
 
 - (void)viewDidLayoutSubviews {
@@ -775,6 +778,260 @@ static void hg999_restorePlayerRenderFrame(UIView *view, CGRect baseline, CGRect
     }
 }
 
+// 记录尺寸生产者的原生输出；不强持有播放对象，交接时不假设两个 model 相同。
+@interface HG999PlaceholderCanvasRecord : NSObject
+@property (nonatomic, weak) FQVShortVideoPlayerPlaceholderContext *placeholderContext;
+@property (nonatomic, weak) FQVShortVideoDataModel *placeholderModel;
+@property (nonatomic, weak) UIView *playerParent;
+@property (nonatomic, assign) BOOL hadPlayerParent;
+@property (nonatomic, weak) FQVShortVideoPlayerCellView *handoffCell;
+@property (nonatomic, weak) FQVShortVideoDataModel *handoffModel;
+@property (nonatomic, weak) FQVPlayer *player;
+@property (nonatomic, weak) FQVShortVideoListPlayer *context;
+@property (nonatomic, weak) UIViewController *list;
+@property (nonatomic, weak) UIWindow *window;
+@property (nonatomic, weak) UIView *renderer;
+@property (nonatomic, weak) UIView *container;
+@property (nonatomic, weak) UIView *renderParent;
+@property (nonatomic, weak) UIView *containerParent;
+@property (nonatomic, assign) CGRect nativeRect;
+@property (nonatomic, assign) CGRect appliedRect;
+@end
+@implementation HG999PlaceholderCanvasRecord
+@end
+static NSHashTable<HG999PlaceholderCanvasRecord *> *hg999_placeholderCanvasRecords;
+
+static CGRect hg999_homePlaceholderCanvasRect(CGRect native, CGRect viewport, BOOL eligible) {
+    if (!eligible || !isfinite(native.origin.x) || !isfinite(native.origin.y) ||
+        !isfinite(native.size.width) || !isfinite(native.size.height) ||
+        !isfinite(viewport.size.width) || !isfinite(viewport.size.height) ||
+        native.size.width <= 0.0 || native.size.height <= 0.0 ||
+        viewport.size.width <= 0.0 || viewport.size.height <= viewport.size.width ||
+        fabs(native.origin.x) > 0.5 || fabs(native.origin.y) > 0.5 ||
+        fabs(native.size.width - viewport.size.width) > 0.5 ||
+        native.size.height >= viewport.size.height - 0.5) return native;
+    return hg999_fullscreenRenderRect(viewport);
+}
+
+static HG999PlayerRects hg999_baselineFromPlaceholderCanvas(HG999PlayerRects current,
+                  CGRect native, CGRect applied, BOOL sameContainer, BOOL sameRenderer) {
+    current.playerCache = hg999_originalPlayerRect(native, applied, current.playerCache);
+    current.containerCache = hg999_originalPlayerRect(native, applied, current.containerCache);
+    if (sameContainer) current.containerFrame = hg999_originalPlayerRect(native, applied, current.containerFrame);
+    if (sameRenderer) current.renderFrame = hg999_originalPlayerRect(native, applied, current.renderFrame);
+    return current;
+}
+
+static void hg999_clearPlaceholderCanvasRecord(HG999PlaceholderCanvasRecord *record) {
+    if (!record) return;
+    [hg999_placeholderCanvasRecords removeObject:record];
+    if (record.player && objc_getAssociatedObject(record.player, &hg999_placeholderCanvasRecordKey) == record) {
+        objc_setAssociatedObject(record.player, &hg999_placeholderCanvasRecordKey, nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+// 占位阶段列表视图可能尚未挂载；从原生分类 getter 核对所属列表，不等 visibleCells。
+static UIViewController *hg999_homeCanvasList(FQVShortVideoListPlayer *context) {
+    if (![NSThread isMainThread] || ![[HG999Config hg999_shared] hg999_isEnabled] ||
+        !hg999_isVideoFullscreenEnabled() ||
+        ![context isKindOfClass:objc_lookUpClass("FQVShortVideoListPlayer")] || context.isFullScreen) return nil;
+    SSTabBarController *root = hg999_rootTabBarController();
+    UIViewController *feed = hg999_selectedTabTopController(root);
+    if (!root || hg999_rootNavigationHost(root) != root ||
+        ![feed isKindOfClass:objc_lookUpClass("SSVideoSeriesFeedViewController")] ||
+        root.presentedViewController || feed.presentedViewController) return nil;
+    FQVShortVideoListViewController *list = context.viewController;
+    if (![list isKindOfClass:objc_lookUpClass("FQVShortVideoListViewController")] ||
+        list.listPlayer != context || list.presentedViewController) return nil;
+    FQRJXCategoryListContainerView *container = ((SSVideoSeriesFeedViewController *)feed).containerView;
+    UIViewController *selected = [container respondsToSelector:@selector(currentSelectedListViewController)]
+        ? [container currentSelectedListViewController] : nil;
+    UIViewController *selectedList = selected;
+    if ([selected isKindOfClass:objc_lookUpClass("SSVideoFeedContainerViewController")]) {
+        selectedList = ((SSVideoFeedContainerViewController *)selected).listViewController;
+        if (list.parentViewController != selected) return nil;
+    }
+    if (selectedList != list) return nil;
+    UIWindow *window = feed.viewIfLoaded.window;
+    if (!window || (list.viewIfLoaded.window && list.viewIfLoaded.window != window) ||
+        !CGAffineTransformIsIdentity(feed.viewIfLoaded.transform) ||
+        !hg999_videoSizeIsPortrait(window.bounds.size.width, window.bounds.size.height)) return nil;
+    CGRect feedRect = [feed.viewIfLoaded convertRect:feed.viewIfLoaded.bounds toView:window];
+    if (fabs(feedRect.origin.x) > 0.5 || fabs(feedRect.origin.y) > 0.5 ||
+        fabs(feedRect.size.width - window.bounds.size.width) > 0.5 ||
+        fabs(feedRect.size.height - window.bounds.size.height) > 0.5) return nil;
+    return list;
+}
+
+static void hg999_refreshPendingPlaceholderBinding(HG999PlayerRenderBinding *binding, BOOL leaving);
+
+// 首次应用与首次恢复共用归属门；缺失的弱对象不能通过 nil==nil 降级认领。
+static BOOL hg999_placeholderRecordMatchesBinding(HG999PlaceholderCanvasRecord *record,
+                                                 HG999PlayerRenderBinding *binding) {
+    if (!record || !binding || !record.list || !record.context || !record.window ||
+        !record.renderer || !record.container || !record.handoffCell || !record.handoffModel ||
+        !binding.homeBinding || record.player != binding.player ||
+        record.context != binding.homeContext || record.list != binding.homeList ||
+        record.window != binding.homeWindow || record.handoffCell != binding.owner ||
+        record.handoffModel != binding.model || !hg999_playerRenderBindingMatches(binding) ||
+        hg999_playerRenderBinding(binding.player) != binding ||
+        hg999_playerRenderBinding(binding.owner) != binding) return NO;
+    return hg999_playerSurface(binding.player) == record.renderer &&
+        hg999_playerContainer(binding.player) == record.container;
+}
+
+// 未交接时必须仍是同一个原生占位 Context/模型和外层挂载，不能按旧缓存值猜所有权。
+static BOOL hg999_placeholderRecordStillOwned(HG999PlaceholderCanvasRecord *record, BOOL handoff) {
+    FQVPlayer *player = record.player;
+    FQVShortVideoListPlayer *context = record.context;
+    FQVShortVideoPlayerPlaceholderContext *placeholderContext = record.placeholderContext;
+    if (!record || !player || !context || !record.list || !record.window || !record.placeholderModel ||
+        !placeholderContext || context.viewController != record.list ||
+        ((FQVShortVideoListViewController *)record.list).listPlayer != context ||
+        context.playerPlaceholderComponent.listVCContext != (id)context ||
+        context.playerPlaceholderComponent.placeholderContext != placeholderContext ||
+        placeholderContext.placeholderPlayer != player ||
+        placeholderContext.placeholderVideoDataModel != record.placeholderModel ||
+        placeholderContext.invalidated || placeholderContext.didFinish ||
+        hg999_playerRenderBinding(player) ||
+        (!handoff && (player.superview != record.playerParent ||
+            (record.hadPlayerParent && !record.playerParent))) ||
+        (player.window && player.window != record.window) ||
+        hg999_playerSurface(player) != record.renderer || !record.renderer ||
+        hg999_playerContainer(player) != record.container || !record.container) return NO;
+    return YES;
+}
+
+static UIViewController *hg999_placeholderCanvasList(FQVShortVideoListVCPlayerComponent *component,
+                                      FQVShortVideoDataModel *model, FQVPlayer *player) {
+    FQVShortVideoListPlayer *context = (id)component.listVCContext;
+    UIViewController *list = hg999_homeCanvasList(context);
+    if (!list || context.playerComponent != component ||
+        ![model isKindOfClass:objc_lookUpClass("FQVShortVideoDataModel")] ||
+        model.isEpisodeModel || !hg999_videoModelIsPortrait(model) ||
+        ![player isKindOfClass:objc_lookUpClass("FQVPlayer")] ||
+        hg999_playerRenderBinding(player)) return nil;
+    FQVShortVideoListPlayerPlaceholderComponent *placeholder = context.playerPlaceholderComponent;
+    if (![placeholder isKindOfClass:objc_lookUpClass("FQVShortVideoListPlayerPlaceholderComponent")] ||
+        placeholder.listVCContext != (id)context) return nil;
+    FQVShortVideoPlayerPlaceholderContext *placeholderContext = placeholder.placeholderContext;
+    if (![placeholderContext isKindOfClass:objc_lookUpClass("FQVShortVideoPlayerPlaceholderContext")] ||
+        placeholderContext.placeholderPlayer != player ||
+        placeholderContext.placeholderVideoDataModel != model ||
+        placeholderContext.invalidated || placeholderContext.didFinish ||
+        !hg999_playerRenderSelectorsAvailable(player)) return nil;
+    UIWindow *window = hg999_selectedTabTopController(hg999_rootTabBarController()).viewIfLoaded.window;
+    if ((player.window && player.window != window) || player.layer.mask ||
+        !CGAffineTransformIsIdentity(player.transform)) return nil;
+    return list;
+}
+
+// 原生消费者仍负责写缓存及布局；只在同一占位 player 的尺寸生产出口使用最终视口。
+%hook FQVShortVideoListVCPlayerComponent
+- (CGRect)videoPlayerViewFrameWithModel:(FQVShortVideoDataModel *)model
+                          sourcePlayer:(FQVPlayer *)sourcePlayer inheritedOriginY:(id)originY {
+    BOOL onMain = [NSThread isMainThread];
+    id context = onMain ? self.listVCContext : nil;
+    UIViewController *list = onMain ? hg999_placeholderCanvasList(self, model, sourcePlayer) : nil;
+    CGRect original = %orig(model, sourcePlayer, originY);
+    if (!list || self.listVCContext != context || originY ||
+        hg999_placeholderCanvasList(self, model, sourcePlayer) != list) return original;
+    UIWindow *window = hg999_selectedTabTopController(hg999_rootTabBarController()).viewIfLoaded.window;
+    CGRect target = hg999_homePlaceholderCanvasRect(original, window.bounds, window != nil);
+    HG999PlaceholderCanvasRecord *record = objc_getAssociatedObject(sourcePlayer, &hg999_placeholderCanvasRecordKey);
+    if (CGRectEqualToRect(target, original)) {
+        // 原生已自行提供不同尺寸时放弃旧来源，不回放过时的原生基线。
+        hg999_clearPlaceholderCanvasRecord(record);
+        return original;
+    }
+    UIView *renderer = sourcePlayer.playerView;
+    UIView *container = sourcePlayer.playerViewContainerView;
+    if (!renderer || !container) return original;
+    if (record && (record.context != context || record.list != list || record.renderer != renderer ||
+                   record.container != container)) hg999_clearPlaceholderCanvasRecord(record);
+    record = [HG999PlaceholderCanvasRecord new];
+    record.player = sourcePlayer;
+    record.placeholderContext = ((FQVShortVideoListPlayer *)context).playerPlaceholderComponent.placeholderContext;
+    record.placeholderModel = model;
+    record.playerParent = sourcePlayer.superview;
+    record.hadPlayerParent = sourcePlayer.superview != nil;
+    record.context = context;
+    record.list = list;
+    record.window = window;
+    record.renderer = renderer;
+    record.container = container;
+    record.renderParent = renderer.superview;
+    record.containerParent = container.superview;
+    record.nativeRect = original;
+    record.appliedRect = target;
+    if (!hg999_placeholderCanvasRecords) {
+        hg999_placeholderCanvasRecords = [NSHashTable weakObjectsHashTable];
+        [[NSNotificationCenter defaultCenter] addObserverForName:HG999PreferencesChanged
+            object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+                hg999_refreshPlaceholderCanvasRecords(nil);
+            }];
+    }
+    HG999PlaceholderCanvasRecord *old = objc_getAssociatedObject(sourcePlayer, &hg999_placeholderCanvasRecordKey);
+    hg999_clearPlaceholderCanvasRecord(old);
+    objc_setAssociatedObject(sourcePlayer, &hg999_placeholderCanvasRecordKey, record,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [hg999_placeholderCanvasRecords addObject:record];
+    return target;
+}
+%end
+
+// 正式 cell 接管前，关闭/真离页也撤销自己生产的矩形；外来写入和新 owner 一律不覆盖。
+static void hg999_refreshPlaceholderCanvasRecords(UIViewController *leavingList) {
+    if (![NSThread isMainThread]) return;
+    for (HG999PlaceholderCanvasRecord *record in hg999_placeholderCanvasRecords.allObjects) {
+        if (leavingList && record.list != leavingList) continue;
+        FQVPlayer *player = record.player;
+        if (!player || objc_getAssociatedObject(player, &hg999_placeholderCanvasRecordKey) != record) {
+            hg999_clearPlaceholderCanvasRecord(record);
+            continue;
+        }
+        HG999PlayerRenderBinding *binding = hg999_playerRenderBinding(player);
+        if (binding) {
+            if (!hg999_placeholderRecordMatchesBinding(record, binding)) {
+                hg999_clearPlaceholderCanvasRecord(record);
+            } else if (leavingList || hg999_homeCanvasList(record.context) != record.list) {
+                // 已进入正式绑定却尚无 surface 快照，关态通知也经唯一协调器退役。
+                hg999_refreshPendingPlaceholderBinding(binding, leavingList != nil);
+            }
+            continue;
+        }
+        if (!hg999_placeholderRecordStillOwned(record, NO)) {
+            hg999_clearPlaceholderCanvasRecord(record);
+            continue;
+        }
+        if (!leavingList && record.list && record.context && record.window &&
+            hg999_homeCanvasList(record.context) == record.list) continue;
+        hg999_clearPlaceholderCanvasRecord(record);
+        [UIView performWithoutAnimation:^{
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            @try {
+                HG999PlayerRects restored = {};
+                restored.playerCache = hg999_originalPlayerRect(record.nativeRect, record.appliedRect, player.playerViewFrame);
+                restored.containerCache = hg999_originalPlayerRect(record.nativeRect, record.appliedRect, player.containerViewFrame);
+                hg999_writePlayerCaches(player, restored);
+                if (player.playerViewContainerView == record.container && record.containerParent &&
+                    record.container.superview == record.containerParent) {
+                    hg999_restorePlayerRenderFrame(record.container, record.nativeRect, record.appliedRect);
+                }
+                if (player.playerView == record.renderer && record.renderParent &&
+                    record.renderer.superview == record.renderParent) {
+                    hg999_restorePlayerRenderFrame(record.renderer, record.nativeRect, record.appliedRect);
+                }
+                [player setNeedsLayout];
+            } @finally {
+                [CATransaction commit];
+            }
+        }];
+    }
+}
+
 static UIImageView *hg999_episodeCorner(FQVShortVideoPlayerCellView *cell, BOOL right) {
     if (right) {
         return [cell respondsToSelector:@selector(rightBottomCorRadiusImageView)]
@@ -842,6 +1099,29 @@ static void hg999_restoreEpisodeRenderGeometry(HG999PlayerRenderBinding *binding
 static void hg999_restorePlayerRenderGeometry(HG999PlayerRenderBinding *binding) {
     hg999_clearBindingBottomGradient(binding);
     HG999PlayerRenderGeometry *state = binding.geometry;
+    UIView *sourcePlayer = binding.player;
+    HG999PlaceholderCanvasRecord *pending = sourcePlayer ? objc_getAssociatedObject(sourcePlayer, &hg999_placeholderCanvasRecordKey) : nil;
+    if (!state && hg999_placeholderRecordMatchesBinding(pending, binding)) {
+        // 若关闭恰好发生在正式绑定之后、首次 apply 之前，也必须接回尺寸来源。
+        HG999PlayerRects current = {};
+        FQVPlayer *player = (FQVPlayer *)sourcePlayer;
+        current.playerCache = player.playerViewFrame;
+        current.containerCache = player.containerViewFrame;
+        current.containerFrame = hg999_playerContainer(player).frame;
+        current.renderFrame = hg999_playerSurface(player).frame;
+        current.playerViewFrame = player.frame;
+        current.mediaContainerFrame = binding.mediaContainer.frame;
+        state = [HG999PlayerRenderGeometry new];
+        state.baseline = hg999_baselineFromPlaceholderCanvas(current, pending.nativeRect, pending.appliedRect,
+            hg999_playerContainer(player) == pending.container && pending.container.superview == pending.containerParent,
+            hg999_playerSurface(player) == pending.renderer && pending.renderer.superview == pending.renderParent);
+        state.applied = current;
+        state.containerView = hg999_playerContainer(player);
+        state.containerSuperview = state.containerView.superview;
+        state.renderView = hg999_playerSurface(player);
+        state.renderSuperview = state.renderView.superview;
+    }
+    hg999_clearPlaceholderCanvasRecord(pending);
     binding.geometry = nil;
     UIView *owner = binding.owner;
     UIView *playerView = binding.player;
@@ -985,13 +1265,23 @@ static void hg999_applyBoundPlayerRenderGeometry(
         !CGRectEqualToRect(current.mediaContainerFrame, target.mediaContainerFrame) ||
         !CGRectEqualToRect(current.playerViewFrame, target.playerViewFrame);
     HG999PlayerRenderGeometry *state = binding.geometry;
-    if (!needsChange && !state) {
+    HG999PlaceholderCanvasRecord *sourceRecord = objc_getAssociatedObject(playerView, &hg999_placeholderCanvasRecordKey);
+    if (sourceRecord && !hg999_placeholderRecordMatchesBinding(sourceRecord, binding)) {
+        // 不将前一占位 player 的来源带给另一个页面或新的渲染对象。
+        hg999_clearPlaceholderCanvasRecord(sourceRecord);
+        sourceRecord = nil;
+    }
+    if (!needsChange && !state && !sourceRecord) {
         return;
     }
 
     if (!state) {
         state = [HG999PlayerRenderGeometry new];
-        state.baseline = current;
+        state.baseline = sourceRecord ? hg999_baselineFromPlaceholderCanvas(current,
+            sourceRecord.nativeRect, sourceRecord.appliedRect,
+            containerView.superview == sourceRecord.containerParent,
+            renderView.superview == sourceRecord.renderParent) : current;
+        state.applied = current;
     } else {
         // 每轮先吸收原生晚写；之后只恢复插件确实改写且仍由插件拥有的矩形。
         state.baseline.playerCache = hg999_originalPlayerRect(
@@ -1022,6 +1312,7 @@ static void hg999_applyBoundPlayerRenderGeometry(
     state.renderView = renderView;
     state.renderSuperview = renderView.superview;
     binding.geometry = state;
+    hg999_clearPlaceholderCanvasRecord(sourceRecord);
 
     if (!needsChange) {
         return;
@@ -1596,6 +1887,23 @@ static HG999PlayerRenderAction hg999_coordinateCellPlayerRender(UIView *cellView
     return HG999PlayerRenderActionApply;
 }
 
+static void hg999_refreshPendingPlaceholderBinding(HG999PlayerRenderBinding *binding, BOOL leaving) {
+    if (binding.applying || binding.recycling) return;
+    UIView *owner = binding.owner;
+    if (!owner || !hg999_playerRenderBindingMatches(binding) ||
+        hg999_playerRenderBinding(owner) != binding) return;
+    // 开关关闭自然判 Restore；真离页使用原有 forceRestore，均不新增尺寸写者。
+    [UIView performWithoutAnimation:^{
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        @try {
+            hg999_coordinateCellPlayerRender(owner, leaving, NO);
+        } @finally {
+            [CATransaction commit];
+        }
+    }];
+}
+
 // 原生绑定完成后沿真实 cell/player 归属协调，不接管封面或播放时机。
 static void hg999_prepareHomeBoundPlayer(FQVShortVideoPlayerCellView *cell,
                                             FQVShortVideoDataModel *model, FQVPlayer *player,
@@ -2016,6 +2324,14 @@ static FQVShortVideoPlayerCellView *hg999_mountedCellForPlayerControl(UIView *co
     id context = onMain ? self.listVCContext : nil;
     UIViewController *list = onMain && [player isKindOfClass:objc_lookUpClass("FQVPlayer")]
         ? hg999_homeBindingListForCell(self, model, YES) : nil;
+    HG999PlaceholderCanvasRecord *sourceRecord = onMain && player ?
+        objc_getAssociatedObject(player, &hg999_placeholderCanvasRecordKey) : nil;
+    if (sourceRecord && list && sourceRecord.context == context && sourceRecord.list == list &&
+        hg999_placeholderRecordStillOwned(sourceRecord, YES)) {
+        // 只将本次原生交接锁到当前 receiver/model；后续复用同 player 不能继承该资格。
+        sourceRecord.handoffCell = self;
+        sourceRecord.handoffModel = model;
+    }
     void (^bindAndCoordinate)(void) = ^{
         %orig(player);
         if (list && self.model == model && model.cellView == self &&
@@ -2309,6 +2625,7 @@ void hg999_refreshShortVideoAdFilter(void) {
 void hg999_refreshVideoFeedLayout(void) {
     void (^refresh)(void) = ^{
         hg999_refreshDetachedHomeBindings(nil);
+        hg999_refreshPlaceholderCanvasRecords(nil);
         SSTabBarController *root = hg999_rootTabBarController();
         UIViewController *episode = hg999_activeEpisodeListController();
         if (episode) {
