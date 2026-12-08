@@ -104,6 +104,7 @@ void hg999_refreshSystemStatusBar(void);
 void hg999_refreshVideoTabBarAppearance(void);
 void hg999_refreshLivePreviewControls(void);
 void hg999_refreshVideoFeedLayout(void);
+void hg999_reconcileHomeControlsOnRootAppearance(SSTabBarController *root);
 
 // 由设置入口模块创建原生风格单元格并打开 HG999 一级页面。
 UITableViewCell *hg999_createSettingsEntryCell(SSSettingViewController *controller,

@@ -112,6 +112,7 @@
 @end
 
 @interface SSTabBarController : CYLTabBarController
+- (void)viewDidAppear:(BOOL)animated;
 @property (nonatomic, strong) SSTabBar *customTabBar;
 @property (nonatomic, assign) BOOL settledBottomTabBarAppearanceUseVideoFeedStyle;
 @property (nonatomic, weak) id settledBottomTabBarAppearanceTabModel;

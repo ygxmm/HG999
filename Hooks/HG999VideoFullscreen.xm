@@ -464,6 +464,11 @@ static void hg999_endNativeTabBarUpdate(SSTabBar *tabBar) {
 
 %hook SSTabBarController
 
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    hg999_reconcileHomeControlsOnRootAppearance(self);
+}
+
 - (void)settleBottomTabBarAppearanceWithTabModel:(id)tabModel
                               useVideoFeedStyle:(BOOL)useVideoFeedStyle
                             sourceViewController:(id)sourceViewController {

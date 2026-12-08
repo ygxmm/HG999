@@ -2272,25 +2272,34 @@ static UIViewController *hg999_pushedHomeControlListForCell(
         typedControl.videoDataModel != model || typedControl.listVCContext != listPlayer ||
         listPlayer.currentVideoDataModel != model) return nil;
     UIWindow *window = state.window;
+    UIView *rootView = root.viewIfLoaded;
+    UIWindow *rootWindow = rootView.window;
     SSTabBar *bar = root.customTabBar;
     CGFloat nativeHeight = hg999_savedNativeViewportHeight(list);
-    if (!window || !window.isKeyWindow || !bar || !isfinite(nativeHeight) || nativeHeight <= 0.0 ||
+    if (!window || !window.isKeyWindow || !rootView || !bar ||
+        ![bar isDescendantOfView:rootView] || !isfinite(nativeHeight) || nativeHeight <= 0.0 ||
         state.applied.size.height > nativeHeight + 0.5 ||
         !hg999_videoSizeIsPortrait(window.bounds.size.width, window.bounds.size.height) ||
-        root.viewIfLoaded.window != window || episode.viewIfLoaded.window != window ||
+        episode.viewIfLoaded.window != window ||
         (feed.viewIfLoaded.window && feed.viewIfLoaded.window != window) ||
         (list.viewIfLoaded.window && list.viewIfLoaded.window != window) ||
         (collection.window && collection.window != window) ||
         (cell.window && cell.window != window) ||
-        (controlView.window && controlView.window != window) ||
-        bar.window != window || bar.hidden || bar.alpha <= 0.01 ||
-        CGRectIsEmpty(CGRectIntersection([bar convertRect:bar.bounds toView:window], window.bounds))) return nil;
+        (controlView.window && controlView.window != window)) return nil;
+    // 根标签视图在分集压栈完成后可以整棵离窗，窗口此时仍由同一个原生导航控制器持有。
+    BOOL detachedHome = !rootWindow && navigation.viewIfLoaded.window == window &&
+        hg999_canvasWindowBelongsToRoot(window, navigation);
+    BOOL sameWindow = rootWindow == window || detachedHome;
+    BOOL barVisible = !bar.hidden && bar.alpha > 0.01 &&
+        ((bar.window == window &&
+          !CGRectIsEmpty(CGRectIntersection([bar convertRect:bar.bounds toView:window], window.bounds))) ||
+         (detachedHome && !bar.window));
     if (!hg999_shouldPreserveHomeControlTransition(
             YES, navigation.topViewController != root, episode != nil, YES,
             listPlayer.viewController == list && collection == listPlayer.collectionView,
             cell.model == model && model.cellView == cell && state.controlView == hg999_cellControls(cell) &&
                 state.superview == controlView.superview,
-            cell.window == nil || cell.window == state.window, !bar.hidden && bar.alpha > 0.01,
+            sameWindow, barVisible,
             hg999_controlFrameMatchesSnapshot(state.baseline, state.applied,
                                                controlView.frame, cell.bounds))) return nil;
     state.viewerTransitionPreserved = YES;
@@ -2464,6 +2473,38 @@ static FQVShortVideoPlayerCellView *hg999_mountedCellForPlayerControl(UIView *co
 }
 
 %end
+
+// 根标签回屏可能没有内层列表的独立出现回调。以回屏时当前绑定重新协调控件。
+void hg999_reconcileHomeControlsOnRootAppearance(SSTabBarController *root) {
+    if (![NSThread isMainThread] || !root || root != hg999_rootTabBarController() ||
+        hg999_rootNavigationHost(root) != root || root.presentedViewController ||
+        ![[HG999Config hg999_shared] hg999_isEnabled] || !hg999_isVideoFullscreenEnabled()) return;
+    UIViewController *feed = hg999_homePortraitFeedController();
+    UIViewController *list = hg999_findActiveHomeFeedListController(feed);
+    UIWindow *window = root.viewIfLoaded.window;
+    if (!window.isKeyWindow || hg999_selectedTabTopController(root) != feed ||
+        feed.viewIfLoaded.window != window || list.viewIfLoaded.window != window ||
+        feed.presentedViewController || list.presentedViewController) return;
+    FQVShortVideoListPlayer *player = hg999_listPlayerForController(list);
+    UICollectionView *collection = hg999_videoCollectionForList(list);
+    FQVShortVideoDataModel *model = player.currentVideoDataModel;
+    if (!player || player.isFullScreen ||
+        ![model isKindOfClass:objc_lookUpClass("FQVShortVideoDataModel")] || model.isEpisodeModel ||
+        collection.window != window || collection.isTracking || collection.isDragging ||
+        collection.isDecelerating) return;
+    NSArray<UICollectionViewCell *> *visible = collection.visibleCells;
+    FQVShortVideoCell *outer = (FQVShortVideoCell *)visible.firstObject;
+    if (visible.count != 1 || ![outer isKindOfClass:objc_lookUpClass("FQVShortVideoCell")] ||
+        outer.model != model || outer.superview != collection || outer.window != window ||
+        outer.hidden || outer.alpha <= 0.01) return;
+    FQVShortVideoPlayerCellView *cell = model.cellView;
+    if (![cell isKindOfClass:objc_lookUpClass("FQVShortVideoPlayerCellView")] ||
+        ![cell isDescendantOfView:outer] || cell.hidden || cell.alpha <= 0.01 ||
+        hg999_mountedCellForPlayerControl(cell.vPlayerControlView) != cell) return;
+    [UIView performWithoutAnimation:^{
+        hg999_reconcilePlayerCellControls(cell);
+    }];
+}
 
 %hook FQVShortVideoListVCLandscapeComponent
 
