@@ -83,7 +83,12 @@ jobs:
 
       - name: Install Theos dependencies
         run: |
-          brew install ldid dpkg xz
+          # 运行镜像自带 openssl@3 3.6.3，ldid 依赖要降到 3.5.10，brew link 会因旧链接冲突失败；
+          # 先摘掉旧 keg 再装，失败时用 --overwrite 重链接一次。
+          brew uninstall --ignore-dependencies --force openssl@3 || true
+          brew install ldid dpkg xz ||             (brew link --overwrite --force openssl@3 || true; brew install ldid dpkg xz)
+          test -x "$(brew --prefix)/bin/ldid"
+          test -x "$(brew --prefix)/bin/dpkg-deb"
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
 
       - name: Verify fullscreen layout contract
