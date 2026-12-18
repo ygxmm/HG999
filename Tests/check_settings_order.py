@@ -37,15 +37,22 @@ checks = {
     "原生 HG999 行标题、箭头、圆角及弱引用导航回调保持": all(
         token in entry_source for token in [
             'cell.titleStr = @"HG999";', "cell.shouldShowRightArrow = YES;",
-            "cell.shouldShowTopCorner = YES;", "cell.shouldShowBottomCorner = YES;",
+            "cell.shouldShowTopCorner = YES;", "cell.shouldShowBottomCorner = NO;",
             "__weak SSSettingViewController *weakController", "cell.callback = [^{",
             "[navigationController pushViewController:page animated:YES];"
         ]
     ),
-    "HG999 独立卡片背景只缩短底边保留 8pt 组间距": all(token in entry_source for token in [
-        "HG999SettingsEntryCardBackgroundView", "const CGFloat bottomGap = 8.0;",
-        "CGRectGetHeight(self.bounds) - bottomGap", "cell.backgroundView = [[HG999SettingsEntryCardBackgroundView alloc"
-    ]),
+    "HG999 入口行并入原生卡片，不再自绘背景或留缝": (
+        "HG999SettingsEntryCardBackgroundView" not in entry_source and
+        "backgroundView" not in entry_source and
+        "bottomGap" not in entry_source
+    ),
+    "首组原生行改为下圆角、入口行沿用原生行高": (
+        "nativeCell.shouldShowTopCorner = NO;" in hook and
+        "nativeCell.shouldShowBottomCorner = indexPath.row == rows - 1;" in hook and
+        "56.0" not in hook and
+        "nativeHeight = %orig(tableView, firstNativeIndexPath);" in hook
+    ),
 }
 
 # 行为模型：只在原生第一组前插一行，不增 section、不固定悬浮；self 重入保持原始坐标。
@@ -76,7 +83,7 @@ class SettingsRowModel:
         if self.depth:
             return self.native_height(section, row)
         if section == 0 and row == 0:
-            return 56.0
+            return self.native_height(0, 0)
         original_row = row - 1 if section == 0 else row
         self.depth += 1
         try:

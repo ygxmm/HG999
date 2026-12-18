@@ -63,9 +63,8 @@ checks = {
     "HG999 开关使用原生橙色而非系统绿色": "toggle.onTintColor" in page and "(233.0 / 255.0)" in page and "(126.0 / 255.0)" in page and "(49.0 / 255.0)" in page,
     "HG999 子页显示原生导航栏标题和返回入口": all(x in page for x in ["viewWillAppear:", "setNavigationBarHidden:NO", "navigationItem setTitle:@\"HG999\"", "navigationItem.leftBarButtonItem", "chevron.left", "popViewControllerAnimated:YES"]),
     "HG999 子页退出时恢复父页导航栏状态": all(x in page for x in ["viewWillDisappear:", "hg999_savedNavigationBarHidden", "isMovingFromParentViewController", "setNavigationBarHidden:self.hg999_savedNavigationBarHidden"]),
-    "入口和子页复用同一个动态卡片颜色": (
-        "UIColor *hg999_settingsCardColor(void);" in header and
-        "_cardView.backgroundColor = hg999_settingsCardColor();" in entry and
+    "入口沿用原生行背景，子页使用同一个动态卡片颜色": (
+        "hg999_settingsCardColor" not in entry and
         "cardBackground.backgroundColor = hg999_settingsCardColor();" in page and
         "28.0 / 255.0" not in entry + page
     ),

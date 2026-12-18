@@ -86,6 +86,13 @@ static void hg999_endNativeCallback(void) {
     UITableViewCell *result = nil;
     @try { result = %orig(tableView, originalIndexPath); }
     @finally { hg999_endNativeCallback(); }
+    if (indexPath.section == 0 &&
+        [result isKindOfClass:NSClassFromString(@"SSSettingTableViewCell")]) {
+        NSInteger rows = [tableView numberOfRowsInSection:0];
+        SSSettingTableViewCell *nativeCell = (SSSettingTableViewCell *)result;
+        nativeCell.shouldShowTopCorner = NO;
+        nativeCell.shouldShowBottomCorner = indexPath.row == rows - 1;
+    }
     return result;
 }
 
@@ -101,7 +108,13 @@ static void hg999_endNativeCallback(void) {
         return result;
     }
     if (indexPath.section == 0 && indexPath.row == 0) {
-        return 56.0;
+        // 插在首组第一行：沿用原生首行高度，保证与原生行等高、合并后卡片不出现断层。
+        NSIndexPath *firstNativeIndexPath = [NSIndexPath indexPathForRow:0 inSection:0];
+        hg999_beginNativeCallback();
+        CGFloat nativeHeight = tableView.rowHeight;
+        @try { nativeHeight = %orig(tableView, firstNativeIndexPath); }
+        @finally { hg999_endNativeCallback(); }
+        return nativeHeight;
     }
 
     NSInteger originalRow = indexPath.section == 0 ? indexPath.row - 1 : indexPath.row;
